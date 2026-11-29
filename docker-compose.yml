@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "8080:8080"
+    volumes:
+      - ./src/battery_swarm/battery_swarm/web:/ws/src/battery_swarm/battery_swarm/web:ro
     environment:
-      ROBOTS: "${ROBOTS:-18}"
-      SIM_SPEED: "${SIM_SPEED:-3}"
+      ROBOTS: "${ROBOTS:-30}"
+      SIM_SPEED: "${SIM_SPEED:-1}"

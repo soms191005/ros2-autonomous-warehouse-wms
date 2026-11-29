@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SwarmEvent.msg"
   "msg/SwarmState.msg"
   "srv/AddTask.srv"
+  "srv/ExplainTask.srv"
   DEPENDENCIES builtin_interfaces
 )
 

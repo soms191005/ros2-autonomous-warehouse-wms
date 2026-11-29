@@ -19,17 +19,20 @@ class SwarmConfig:
     speed: float = 40.0               # map units / second
     charge_rate: float = 5.0          # battery % / second at a base
     work_duration: float = 2.0        # seconds of work for a task that doesn't state its own
-    loaded_drain: float = 1.35        # travel while loaded costs this x the empty rate (MiR250:
-                                      # 13 h at max payload vs 17.5 h empty ≈ 1.35x power)
+    loaded_drain: float = 1.35        # travel while loaded costs this x the empty rate
     drain_variance: float = 0.3       # a robot's real drain is 1.0..1+variance x the estimate
     drain_noise: float = 0.1          # per-mission random drain change (std-dev, x1.0): payload/terrain
+    surprise_rate: float = 0.0        # >0 in factory mode: chance of mid-mission payload/voltage anomaly
     risk_epsilon: float = 0.01        # allocator: accepted chance a mission ends below safety_floor;
                                       # 0 = legacy fixed `reserve` rule instead
-    dock_allowance: float = 100.0     # chance rule: map units of manoeuvring budgeted to get
-                                      # into a bay past robots parked at a busy base
+    dock_allowance: float = 100.0     # map units of manoeuvring budgeted to dock at a busy base
     learn_drain: float = 1.0          # 1: learn each robot's drain online and use it in the risk gate
     relay_split: float = 1.0          # 1: a transport too long for one robot is split into relay legs
     queue_ahead: float = 1.0          # 1: a busy robot may claim one next task (bids by finish time)
+    battery_aware: float = 1.0        # 1: enforce battery eligibility gate; 0: greedy battery-unaware mode
+    warehouse_layout: float = 0.0     # 0: open field, 1: 1000x600 warehouse, 2: 1800x1000 smart factory
+    chargers_per_base: float = 12.0   # active fast-charging stalls per hub
+    cc_cv_charge: float = 0.0         # 1: CC-CV taper above 80% SoC
     energy_weight: float = 5.0        # bid cost per battery % a mission consumes
     workload_weight: float = 10.0     # bid cost per task a robot already completed
     retry_gain: float = 10.0          # a robot that gave a task back needs this much more battery to retry it

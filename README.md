@@ -1,111 +1,39 @@
-# Battery-aware robot swarm (ROS 2)
+# ROS 2 Autonomous Warehouse & WMS Digital Twin
 
-An 18-robot warehouse swarm (configurable, 15–20) built as real ROS 2 nodes. Robots are
-identical; tasks are not — **pick**, **transport** (pickup → drop-off, carrying a load costs more),
-**inventory scan** and **restock**, each with its own duration and energy.
+An ultra-high-efficiency **`1800 × 1000` Autonomous Goods-to-Person Fulfillment Center & Warehouse Management System (WMS)** powered by **30 self-aware Mobile Manipulators** running as real **ROS 2 Humble** nodes (`/robot_1` … `/robot_30` via multi-node `rclpy` executors).
 
-Before a robot takes a task the whole mission is costed: travel to the task + its work + the
-loaded carry + the trip back to a charger. A robot is admitted only if the chance it ends that
-mission below a 5 % safety floor is at most 1 % (**risk-bounded gate**), using a drain estimate
-the allocator **learns online for each robot**. A robot that discovers mid-task that it won't make
-it gives the task back (setting down any load it carries) and the task is re-auctioned. Busy robots
-can claim their next task by **finish time**, and transports too long for any one robot are split
-into **planned relay legs**.
+## Warehouse Engineering & Intralogistics Architecture
 
-## Layout
+1. **12 Three-Tier ABC Velocity-Slotted Smart Racks (`120` Discrete 3D Shelf Slots):**
+   - **Zone C (`C1–C4`, West):** Bulk Pallet Reserve & ABC Forward-Replenishment stock adjacent to **Inbound Receiving & Decant Docks (`W1–W4`)**.
+   - **Zone B (`B1–B4`, Mid):** Standard-Velocity Order Totes (`B1–B2`) and Fragile / Cold-Chain SKUs (`B3–B4`).
+   - **Zone A (`A1–A4`, Golden Zone — East):** Fast-Mover SKUs slotted at ergonomic Tier 1 & Tier 2 heights right beside the Put-Walls so **~62%+ of order picks** travel minimal distance.
+   - **Congestion-Aware Slot Selection & Forward Replenishment:** The WMS scores stocked pick faces by `distance_to_putwall + aisle_crowd_penalty + tier_lift_cost` and automatically dispatches `Zone C → Zone A` forward-pick replenishment before Golden shelves starve.
 
-| Path                                          | What                                                                               |
-| --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `src/swarm_interfaces`                      | ROS 2 messages/services                                                            |
-| `src/battery_swarm/battery_swarm/core`      | Pure-Python logic (energy model, robot state machine, allocator) — no ROS imports |
-| `src/battery_swarm/battery_swarm/*_node.py` | `robot_node` (one per robot), `allocator_node`, `dashboard_node`             |
-| `src/battery_swarm/test`                    | Unit tests + headless 18-robot scenarios                                           |
-| `scripts/smoke_test.py`                     | End-to-end handoff check against a running swarm                                   |
-| `scripts/compare_policies.py`               | Headless ablation (2 loads × 2 drain profiles, 95 % CIs)                          |
-| `scripts/risk_calibration.py`               | Checks the risk gate keeps its promise (bad-ending rate vs ε)                     |
-| `CLAUDE.md`                                 | Briefing for Claude Code sessions (architecture, commands, gotchas)                |
-| `docs/STUDY_GUIDE.md`                       | Detailed explanation of the design, maths, ROS interface and dashboard             |
-| `docs/REFERENCES.md`                        | The 7 papers the project builds on                                                 |
-| `docs/presentation/`                        | Presentation deck (22 slides, speaker notes) and the script that builds it         |
-| `docs/paper/`                               | IEEE-format paper (.tex + .pdf)                                                    |
-| `docs/results/`                             | Raw results of the policy comparison and risk calibration                          |
+2. **4 High-Speed Goods-to-Person Put-Walls (`P1–P4`) & Dual-Command Backhauls:**
+   - **Put-Walls (`P1: Express Prime`, `P2: Multi-Item`, `P3: Fragile & Cold`, `P4: Bulk Palletizer`)** consolidate inducted totes into customer orders and stage sealed **Carrier Cages** on Eastbound roller chutes for **Outbound Linehaul Docks (`E1–E4`)**.
+   - **Dual-Command Backhaul Chaining:** The ROS 2 auction strongly rewards pairing an inbound Put-Wall tote delivery with an immediate **Empty Tote Backhaul** (`Put-Wall → Zone A/B`) or **Carrier Cage Dispatch** (`Put-Wall → Dock E1–E4`) to slash empty deadhead travel.
 
-## Run (Docker, works on macOS and Linux)
+3. **30 Self-Aware Heterogeneous Mobile Manipulators (`FORK`, `GRIP`, `VISN`):**
+   - **Heavy Pallet Fork (`FORK`):** Hauls Zone-C bulk pallets, ABC replenishment cases, and sealed outbound carrier cages.
+   - **High-Speed Tote Gripper (`GRIP`):** Pulls Golden-Zone & standard order totes, putaway bins, and empty-tote backhauls.
+   - **Vacuum + 3D LiDAR Arm (`VISN`):** Picks fragile/cold-chain SKUs and executes autonomous 3D barcode cycle-count audits.
+   - **Multi-Strategy Self-Awareness & Sacred Hub-Return Guardian (`PoNR`):** Every AMR evaluates itemized mission energy (`drive + lift + carry + return_to_nearest_online_hub + safety_floor`), dynamically selects `DIRECT_SPRINT`, `NOMINAL_CRUISE`, or `ECO_CONSERVE` (`-25%` drive power), and executes a safe aisle set-down (`SAFE_HANDOFF` with `🆘` rescue beacon) before ever violating its Point-of-No-Return charger reserve.
 
-This is all you need to run the project. Make sure Docker is running (Docker Desktop on macOS;
-the Docker service on Linux), then:
+## Run (Docker — macOS & Linux)
 
 ```bash
-docker compose up --build        # build the image if needed, then start the swarm + dashboard
+docker compose up --build -d
 ```
 
-Then go to http://localhost:8080 in a browser (the dashboard is served on port **8080**).
+Open **http://localhost:8080** in your browser (starts in **3D Isometric Warehouse** view at **`1×` real-time** speed; switch anytime to **2D Warehouse CAD** or `0.5× / 2× / 4× / 8×` speed).
 
-Stop it with `Ctrl+C`, or `docker compose down` if it runs in the background (`up -d`).
-
-**On Linux:** install Docker Engine with the Compose plugin, so `docker compose` (with a space)
-works. To run Docker without `sudo`, add yourself to the `docker` group
-(`sudo usermod -aG docker $USER`, then log out and back in). Port 8080 must be free. The ROS 2
-base image exists for both x86-64 and ARM, and Docker picks the right one automatically.
-
-- **First run:** `--build` builds the image from scratch (downloads the ROS 2 base image and
-  compiles the packages), so it takes a few minutes. After that it starts automatically.
-- **Later runs:** keep using the same command. Docker reuses every build step whose inputs
-  haven't changed, so if nothing changed it skips straight to starting (a few seconds). If you
-  edited anything under `src/` (code, messages, dashboard page), it redoes only the compile step.
-- `docker compose build` on its own only builds the image; it does not start anything.
-  `docker compose up` without `--build` starts the last image you built (it won't pick up edits).
-
-Change the fleet size with `ROBOTS=20 docker compose up`, and the simulation speed
-with `SIM_SPEED=5` (also switchable live from the dashboard: 1x / 3x / 5x; 3x is the default and plenty).
-
-In the dashboard, click a robot or task on the map (or a table row) to select it. Robot state is
-shown by colour + glyph, battery by the ring around each robot, task kind by shape (● pick,
-◆→□ transport, ▲ scan, ✚ restock); the legend under the map explains all of it. The side panel
-shows the robot's task, progress, ETA, the task it has claimed next, and its learned vs true
-drain, and you can force its battery low to trigger a handoff. Add tasks of any kind with the
-form under the map ("Place on map" to click the location).
-
-## Optional checks (not needed to run the project)
-
-**End-to-end handoff test (`smoke.sh`).** A one-off automated check on real ROS 2 nodes, used
-to prove the main behaviour works. It starts its own copy of the swarm in a temporary container
-(no dashboard), waits until a robot is working, forces that robot's battery to 8 %, and passes
-only if that robot gives its task back *and a different robot* then completes it. It prints
-`PASS` or `FAIL`, and `--rm` deletes the container afterwards. Run it with the normal swarm
-stopped, after building at least once:
+## Verification
 
 ```bash
+# Run all 66 unit, A* routing, self-awareness, edge-case, and WMS slotting/backhaul tests
+docker compose run --rm --entrypoint /entrypoint.sh swarm python3 -m pytest /ws/src/battery_swarm/test -q
+
+# Run live 30-node ROS 2 mid-mission battery handoff smoke test (prints PASS / FAIL)
 docker compose run --rm --entrypoint /entrypoint.sh swarm /ws/scripts/smoke.sh
 ```
-
-(`run` starts a separate container instead of the normal one; `--entrypoint` and the script path
-make it run the test instead of the usual launch.)
-
-**Unit tests.** For development only: they check the decision logic in plain Python (no ROS or
-Docker needed) and are not part of running the project.
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install pytest
-PYTHONPATH=src/battery_swarm .venv/bin/python -m pytest src/battery_swarm/test
-```
-
-## How the cost works
-
-- `mission_energy = travel(robot→pickup) + work + 1.35·travel(pickup→drop-off) + travel(end→base)`
-- Allocator: robot is eligible only if the chance of finishing the mission (incl. the
-  trip back) below the 5% safety floor is at most `risk_epsilon` (1%), given its uncertainty
-  about each robot's real drain — so longer missions need more spare battery. Set
-  `risk_epsilon=0` for the old fixed rule `battery − mission_energy ≥ 20%`.
-  Among eligible robots the lowest `distance + 5·energy + 10·workload` wins.
-- Robot: re-checks its remaining mission every tick with its *own* (unknown to
-  the allocator) drain rate; aborts below a 5% safety floor.
-- A robot that gave a task back isn't re-offered it until it has gained 10% battery.
-- Idle robots under 35% go charge (or after 10 s idle away from base below 80%);
-  they rejoin the pool at 80%.
-- Busy robots may claim one next task; their bid starts where the current task ends, after its ETA.
-- A transport too long for any one robot is split into 2–4 relay legs, each within the risk gate.
-- Robots steer around each other (decentralised, from broadcast position + velocity) and dock at
-  the nearest free charging bay of a base, so they never stack on one point.
-
-All numbers live in `core/config.py` and are exposed as ROS parameters.

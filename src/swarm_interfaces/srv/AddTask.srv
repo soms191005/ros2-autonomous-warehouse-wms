@@ -2,10 +2,13 @@ float64 x
 float64 y
 int32 priority
 float64 work_cost
-string kind            # '' = pick
+string kind
 bool has_drop
 float64 dx
 float64 dy
+string ef_required
+string part_type
+int32 shelf_tier
 ---
 int32 task_id
 bool success

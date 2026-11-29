@@ -633,3 +633,444 @@ def test_learned_drain_changes_the_gate_per_robot():
 def test_learning_off_uses_the_fleet_prior():
     a = Allocator(SwarmConfig(learn_drain=0.0), BASES)
     assert a.drain_estimate(3) == (None, None)
+
+
+# --- structured warehouse, A* aisle routing, explainable auctions & chaos ------
+
+from battery_swarm.core.warehouse import PRESET_BLOCKADES, Rect, WAREHOUSE_BASES, WarehouseMap
+
+
+def test_structured_warehouse_racks_and_stations_are_clear():
+    wh = WarehouseMap(structured=True)
+    assert len(wh.racks) == 12
+    assert len(wh.stations) >= 80
+    for st in wh.stations:
+        assert wh.is_free(st.x, st.y, wh.wall_margin), f'station {st.id} overlaps rack'
+
+
+def test_astar_routes_around_storage_racks_and_blockades():
+    wh = WarehouseMap(structured=True)
+    # Direct line from (153, 50) to (153, 225) passes straight through Rack A1 (130..176, 72..204)
+    assert not wh.line_of_sight(153, 50, 153, 225)
+    dist, wps = wh.route(153, 50, 153, 225)
+    assert dist > math.hypot(0, 175) + 15.0
+    prev = (153.0, 50.0)
+    for wp in wps:
+        assert wh.line_of_sight(prev[0], prev[1], wp[0], wp[1], wh.wall_margin - 2.0)
+        prev = wp
+    # Adding a blockade changes route length cleanly
+    d_before = wh.path_distance(500, 50, 500, 225)
+    wh.add_blockade(Rect('test_blk', 456, 114, 88, 44, 'blockade', 'Spill'))
+    d_after = wh.path_distance(500, 50, 500, 225)
+    assert d_after > d_before + 30.0
+    wh.clear_blockades()
+    assert abs(wh.path_distance(500, 50, 500, 225) - d_before) < 1e-6
+
+
+def test_robot_navigates_around_rack_without_entering_it():
+    cfg = SwarmConfig(warehouse_layout=1.0, drain_noise=0.0)
+    r = RobotModel(1, 153.0, 50.0, cfg, WAREHOUSE_BASES)
+    assert r.assign(TaskSpec(1, 153.0, 235.0, 2.0)) == []
+    wh = r.energy.warehouse
+    for _ in range(400):
+        r.step(0.1)
+        assert not any(rk.contains(r.x, r.y, wh.wall_margin - 1.5) for rk in wh.racks)
+        if r.workload == 1:
+            break
+    assert r.workload == 1
+
+
+def test_explain_task_reports_winner_and_risk_gate_rejections():
+    cfg = SwarmConfig(warehouse_layout=1.0)
+    r_low = RobotModel(1, 190.0, 279.0, cfg, WAREHOUSE_BASES); r_low.set_battery(18.0)
+    r_good = RobotModel(2, 500.0, 279.0, cfg, WAREHOUSE_BASES); r_good.set_battery(95.0)
+    a = Allocator(cfg, WAREHOUSE_BASES)
+    a.update_robot(r_low.view()); a.update_robot(r_good.view())
+    t = a.add_task(526.0, 138.0, 4, 3.0, kind=PICK)
+    (asg,), _ = a.plan()
+    assert asg.robot_id == 2
+    exp = a.explain_task(t.id)
+    assert exp is not None and exp['assigned_to'] == 2
+    by_id = {c['robot_id']: c for c in exp['candidates']}
+    assert by_id[2]['reason'] == 'winner' and by_id[2]['bid'] > 0
+    assert by_id[1]['reason'] == 'risk_gate' and not by_id[1]['eligible']
+
+
+def test_hub_blackout_reroutes_charging_robot_to_online_hub():
+    cfg = SwarmConfig(warehouse_layout=1.0, drain_noise=0.0)
+    r = RobotModel(1, 500.0, 279.0, cfg, WAREHOUSE_BASES)
+    r.bay = (500.0, 279.0)
+    r.state = CHARGING
+    r.set_battery(45.0)
+    r.energy.disabled_bases.add(1)   # Cut power to Central Hub 2
+    r.step(0.1)
+    assert r.state == RETURNING      # Evacuates offline hub
+    run(r, 30)
+    assert r.state in (CHARGING, IDLE)
+    assert min(math.hypot(r.x - WAREHOUSE_BASES[i][0], r.y - WAREHOUSE_BASES[i][1]) for i in (0, 2)) < 120.0
+
+
+def test_structured_warehouse_swarm_of_18_runs_cleanly():
+    cfg = SwarmConfig(warehouse_layout=1.0, chargers_per_base=8.0, cc_cv_charge=1.0)
+    rng = random.Random(7)
+    wh = WarehouseMap(structured=True)
+    robots = {}
+    for i in range(1, 19):
+        hub = WAREHOUSE_BASES[(i - 1) % len(WAREHOUSE_BASES)]
+        slot = ((i - 1) // len(WAREHOUSE_BASES)) + 1
+        bx, by = bay_point(hub, slot, structured=True)
+        robots[i] = RobotModel(i, bx, by, cfg, WAREHOUSE_BASES,
+                               drain_factor=1 + rng.uniform(0, cfg.drain_variance),
+                               warehouse=wh)
+    alloc = Allocator(cfg, WAREHOUSE_BASES, warehouse=wh)
+    completed = 0
+    for step in range(2500):   # 250 simulated seconds
+        if step % 5 == 0 and rng.random() < 0.55:
+            alloc.add_task(**random_task(rng, bases=WAREHOUSE_BASES, warehouse=wh))
+        for r in robots.values():
+            alloc.update_robot(r.view())
+        for a in alloc.plan()[0]:
+            for kind, tid, _, at in robots[a.robot_id].assign(spec_of(a.task)):
+                alloc.on_released(a.robot_id, tid, robots[a.robot_id].battery, at)
+        for r in robots.values():
+            others = [(o.x, o.y) for o in robots.values() if o is not r]
+            for kind, tid, _, at in r.step(0.1, others):
+                if kind == 'completed':
+                    alloc.on_completed(r.id, tid); completed += 1
+                else:
+                    alloc.on_released(r.id, tid, r.battery, at)
+    assert completed >= 35
+    assert sum(r.state == DEAD for r in robots.values()) == 0
+
+
+# --- v2 Smart Factory, End-Effectors (EF), Robotic Arms & 30-AMR Kanban ------
+
+from battery_swarm.core.factory import EF_FORK, EF_GRIPPER, EF_VISION, FACTORY_BASES, ef_for_robot
+
+
+def spec_of_v2(t):
+    return TaskSpec(t.id, t.x, t.y, t.work_cost, t.priority, t.kind, t.dx, t.dy,
+                    t.work_time, t.ef_required, t.part_type, t.shelf_tier, t.rack_x, t.rack_y)
+
+
+def test_ef_capability_matching_in_allocator_and_robot():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0, energy_per_unit=0.018)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r_grip = RobotModel(1, 310.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    r_fork = RobotModel(2, 710.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    a.update_robot(r_grip.view()); a.update_robot(r_fork.view())
+
+    # Bulk Pallet requires `fork` — closer `gripper` robot must be skipped!
+    t = a.add_task(248.0, 202.0, 5, 4.5, kind=TRANSPORT, drop=(1315.0, 165.0),
+                   ef_required=EF_FORK, part_type='bulk_pallet', shelf_tier=2)
+    (asg,), _ = a.plan()
+    assert asg.robot_id == 2
+    exp = a.explain_task(t.id)
+    by_id = {c['robot_id']: c for c in exp['candidates']}
+    assert by_id[1]['reason'] == 'ef_mismatch'
+    assert by_id[2]['reason'] == 'winner'
+    # Robot-side guard also rejects mismatched EF
+    assert r_grip.assign(spec_of_v2(t)) == [('released', t.id, 'ef_mismatch', None)]
+
+
+def test_robotic_arm_extends_during_shelf_pick_and_retracts():
+    cfg = SwarmConfig(drain_noise=0.0)
+    r = RobotModel(1, 138.0, 150.0, cfg, BASES, ef_type=EF_FORK)
+    t = TaskSpec(1, 139.0, 150.0, 3.0, 4, PICK, work_time=6.0,
+                 ef_required=EF_FORK, part_type='chassis', shelf_tier=3,
+                 rack_x=165.0, rack_y=150.0)
+    assert r.assign(t) == []
+    peak_ext = 0.0
+    for _ in range(100):
+        r.step(0.1)
+        peak_ext = max(peak_ext, r.arm_ext)
+        if r.workload == 1:
+            break
+    assert peak_ext >= 0.95
+    assert r.arm_ext == 0.0 and r.workload == 1
+
+
+def test_smart_factory_30_manipulators_assemble_and_ship_rovers():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, chargers_per_base=8.0, cc_cv_charge=1.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    rng = random.Random(11)
+    robots = {}
+    for i in range(1, 31):
+        hub = FACTORY_BASES[(i - 1) % len(FACTORY_BASES)]
+        slot = ((i - 1) // len(FACTORY_BASES)) + 1
+        bx, by = bay_point(hub, slot, structured=True, factory_mode=True)
+        robots[i] = RobotModel(i, bx, by, cfg, FACTORY_BASES,
+                               drain_factor=1 + rng.uniform(0, cfg.drain_variance),
+                               warehouse=wh, ef_type=ef_for_robot(i, 30))
+    alloc = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    for step in range(1800):   # 180 simulated seconds
+        if step % 2 == 0:
+            alloc.step_factory(0.2, allow_spawn=True, max_open=24)
+        for r in robots.values():
+            alloc.update_robot(r.view())
+        for a in alloc.plan()[0]:
+            for kind, tid, _, at in robots[a.robot_id].assign(spec_of_v2(a.task)):
+                alloc.on_released(a.robot_id, tid, robots[a.robot_id].battery, at)
+        for r in robots.values():
+            others = [(o.x, o.y) for o in robots.values() if o is not r]
+            for kind, tid, _, at in r.step(0.1, others):
+                if kind == 'completed':
+                    alloc.on_completed(r.id, tid)
+                else:
+                    alloc.on_released(r.id, tid, r.battery, at)
+    assert alloc.jobs_completed >= 20
+    assert alloc.factory.units_assembled >= 3
+    assert sum(r.state == DEAD for r in robots.values()) == 0
+
+
+# --- Self-Awareness, Multi-Strategy Adaptation & Comprehensive Edge Cases ----
+
+from battery_swarm.core.robot_model import STRAT_CRUISE, STRAT_ECO, STRAT_HANDOFF, STRAT_SPRINT
+
+
+def test_self_aware_multi_strategy_sprint_cruise_eco_and_decline():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r = RobotModel(1, 310.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK)
+    urgent = TaskSpec(10, 248.0, 202.0, 4.5, priority=5, kind=TRANSPORT,
+                      dx=1315.0, dy=165.0, work_time=14.0, ef_required=EF_FORK, part_type='bulk_pallet')
+
+    # 1. Full battery + urgent P5 -> chooses DIRECT_SPRINT
+    r.set_battery(100.0)
+    strat, cb = r.choose_strategy_for_task(r.x, r.y, urgent)
+    assert strat == STRAT_SPRINT and cb.surplus > 15.0
+
+    # 2. Moderate battery -> chooses NOMINAL_CRUISE
+    cb_cruise = r.evaluate_task_cost(r.x, r.y, urgent, STRAT_CRUISE)
+    r.set_battery(cb_cruise.total_required + 6.0)
+    strat2, _ = r.choose_strategy_for_task(r.x, r.y, urgent)
+    assert strat2 == STRAT_CRUISE
+
+    # 3. Tight battery (below CRUISE budget, above ECO budget) -> downshifts to ECO_CONSERVE!
+    cb_eco = r.evaluate_task_cost(r.x, r.y, urgent, STRAT_ECO)
+    r.set_battery(cb_eco.total_required + 0.8)
+    strat3, _ = r.choose_strategy_for_task(r.x, r.y, urgent)
+    assert strat3 == STRAT_ECO
+
+    # 4. Unsafe even in ECO_CONSERVE -> self-awarely declines!
+    r.set_battery(cb_eco.total_required - 3.0)
+    strat4, _ = r.choose_strategy_for_task(r.x, r.y, urgent)
+    assert strat4 is None
+
+
+def test_mid_mission_surprise_triggers_eco_then_safe_handoff_and_robot_reaches_charger():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r1 = RobotModel(1, 310.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK)
+    t = TaskSpec(25, 248.0, 202.0, 4.5, priority=5, kind=TRANSPORT,
+                 dx=1315.0, dy=835.0, work_time=10.0, ef_required=EF_FORK, part_type='bulk_pallet')
+    assert r1.assign(t) == []
+    assert r1.strategy == STRAT_SPRINT
+
+    # Let r1 pick up the pallet and carry it into the central express superhighway
+    for _ in range(450):
+        r1.step(0.1)
+        if r1.state == CARRYING and r1.x > 460.0:
+            break
+    assert r1.state == CARRYING
+
+    # Simulate moderate drain spike -> robot self-adapts SPRINT -> ECO_CONSERVE first!
+    r1.observed_mission_drain = r1.mission_drain = 1.35
+    _, eco_drv = (0.78, 0.75)
+    rem_eco = r1._remaining(with_return=True, drive_mult=eco_drv) * r1._expected_drain
+    r1.set_battery(rem_eco + cfg.safety_floor + 2.5)
+    ev_eco = r1.step(0.1)
+    assert ev_eco == [] and r1.strategy == STRAT_ECO
+
+    # Now simulate sudden severe battery sag right down near escape threshold + 1%
+    esc = r1.escape_energy_from(r1.x, r1.y, 0.78)
+    r1.set_battery(esc + 1.0)
+    ev = r1.step(0.1)
+    assert len(ev) == 1 and ev[0][:3] == ('released', 25, 'low_battery')
+    drop_pt = ev[0][3]
+    assert drop_pt is not None and wh.is_free(drop_pt[0], drop_pt[1], wh.wall_margin)
+    assert r1.state == RETURNING and r1.strategy == STRAT_HANDOFF
+
+    # Verify r1 has enough battery left to reach an online charger and recharge (NEVER dies!)
+    for _ in range(600):
+        r1.step(0.1)
+        if r1.state == CHARGING:
+            break
+    assert r1.state == CHARGING and r1.battery > 0.0
+
+
+def test_edge_case_ef_starvation_marks_task_infeasible():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0, energy_per_unit=0.018)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    # Only FORK robots exist, no VISION robot online
+    r_fork = RobotModel(1, 290.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK)
+    a.update_robot(r_fork.view())
+    t = a.add_task(550.0, 720.0, 4, 3.0, kind=SCAN, ef_required=EF_VISION, part_type='laser_qa')
+    _, events = a.plan()
+    assert t.status == INFEASIBLE
+    assert any(ev[0] == 'infeasible' for ev in events)
+
+
+def test_edge_case_dynamic_relay_fallback_on_repeated_robot_refusals():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, relay_split=1.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    for rid in (1, 2, 3):
+        rv = RobotModel(rid, 290.0 + rid * 20, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK).view()
+        a.update_robot(rv)
+    t = a.add_task(115.0, 155.0, 5, 5.0, kind=TRANSPORT, drop=(1705.0, 820.0),
+                   ef_required=EF_FORK, part_type='chassis')
+    # Simulate 3 robots having refused this long unsplit transport
+    for rid in (1, 2, 3):
+        a.on_released(rid, t.id, battery=85.0)
+    _, events = a.plan()
+    assert a.relay_count >= 1 and t.legs >= 2
+    assert any(ev[0] == 'relay' for ev in events)
+
+
+def test_edge_case_blockade_relocates_task_and_last_hub_stays_online():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0, energy_per_unit=0.018)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    t = a.add_task(600.0, 395.0, 3, 3.0, kind=PICK)
+    a.set_blockades([Rect('blk_on_task', 570.0, 370.0, 70.0, 55.0, 'blockade', 'Spill')])
+    assert wh.is_free(t.x, t.y, wh.wall_margin)
+
+    # Attempt to disable all 4 hubs -> at least 1 hub must remain online!
+    for idx in range(len(FACTORY_BASES)):
+        a.set_base_disabled(idx, True)
+    assert len(a.energy.disabled_bases) <= len(FACTORY_BASES) - 1
+    assert len(a.energy.active_bases()) >= 1
+
+
+def test_edge_case_high_surprise_anomalies_in_factory_cause_zero_deaths():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, chargers_per_base=8.0,
+                      cc_cv_charge=1.0, surprise_rate=0.85)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    rng = random.Random(21)
+    robots = {}
+    for i in range(1, 31):
+        hub = FACTORY_BASES[(i - 1) % len(FACTORY_BASES)]
+        slot = ((i - 1) // len(FACTORY_BASES)) + 1
+        bx, by = bay_point(hub, slot, structured=True, factory_mode=True)
+        robots[i] = RobotModel(i, bx, by, cfg, FACTORY_BASES,
+                               drain_factor=1 + rng.uniform(0, cfg.drain_variance),
+                               rng=random.Random(100 + i),
+                               warehouse=wh, ef_type=ef_for_robot(i, 30))
+    alloc = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    for step in range(1600):
+        if step % 2 == 0:
+            alloc.step_factory(0.2, allow_spawn=True, max_open=26)
+        for r in robots.values():
+            alloc.update_robot(r.view())
+        for asg in alloc.plan()[0]:
+            for kind, tid, _, at in robots[asg.robot_id].assign(spec_of_v2(asg.task)):
+                alloc.on_released(asg.robot_id, tid, robots[asg.robot_id].battery, at)
+        for r in robots.values():
+            others = [(o.x, o.y) for o in robots.values() if o is not r]
+            for kind, tid, _, at in r.step(0.1, others):
+                if kind == 'completed':
+                    alloc.on_completed(r.id, tid)
+                else:
+                    alloc.on_released(r.id, tid, r.battery, at)
+    assert sum(r.state == DEAD for r in robots.values()) == 0
+    assert alloc.jobs_completed >= 15
+
+
+def test_wms_12_abc_racks_putwalls_and_congestion_aware_slotting():
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    assert len(wh.racks) == 12
+    assert len(wh.cells_rects) == 4
+    for st in wh.stations:
+        assert wh.is_free(st.x, st.y, wh.wall_margin), f'WMS station {st.id} overlaps structure'
+    for hub in FACTORY_BASES:
+        for slot in range(1, 11):
+            bx, by = bay_point(hub, slot, structured=True, factory_mode=True)
+            assert wh.is_free(bx, by, wh.wall_margin), f'Charging stall {hub}#{slot} blocked'
+
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0, energy_per_unit=0.018)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    fac = a.factory
+    assert fac is not None and len(fac.slots) == 120   # 12 racks * 5 bays * 2 faces
+
+    # Crowd Golden Rack A3's East pick face (x=1138, y~200) -> congestion-aware slotting shifts pick away!
+    crowded = [(1138.0, 175.0), (1138.0, 195.0), (1138.0, 215.0), (1138.0, 235.0)]
+    chosen = fac._pick_optimal_slot('fast_tote', 1315.0, 165.0, robot_positions=crowded)
+    assert chosen is not None and chosen.abc_zone == 'A'
+    assert not (abs(chosen.pick_x - 1138.0) < 20.0 and abs(chosen.pick_y - 202.0) < 45.0)
+
+
+def test_wms_dual_command_backhaul_chaining_bonus():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, queue_ahead=1.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+
+    # R1 is nearly done delivering a tote to Put-Wall P2 (1315, 355); R2 is idle ~260u away at Hub 3
+    t_inbound = a.add_task(1034.0, 315.0, 4, 2.8, kind=TRANSPORT, drop=(1315.0, 355.0),
+                           ef_required=EF_GRIPPER, part_type='fast_tote')
+    t_inbound.status = ASSIGNED
+    t_inbound.assigned_to = 1
+
+    r1_busy = RobotModel(1, 1295.0, 355.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    v1 = r1_busy.view()
+    v1.state = CARRYING
+    v1.current_task_id = t_inbound.id
+    v1.eta = 0.8
+    v1.progress = 0.92
+
+    r2_idle = RobotModel(2, 1110.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    a.update_robot(v1)
+    a.update_robot(r2_idle.view())
+
+    # Empty tote backhaul starting right at Put-Wall P2 (1315, 355) -> back to Golden Rack A3
+    t_backhaul = a.add_task(1315.0, 355.0, 3, 2.0, kind=TRANSPORT, drop=(1138.0, 260.0),
+                            ef_required=EF_GRIPPER, part_type='empty_tote')
+    (asg,), _ = a.plan()
+    assert asg.robot_id == 1
+    assert a.backhaul_count >= 1
+    exp = a.explain_task(t_backhaul.id)
+    by_id = {c['robot_id']: c for c in exp['candidates']}
+    assert by_id[1]['backhaul_bonus'] >= 40.0
+
+
+def test_extreme_handoff_from_far_corner_with_congested_hub_always_docks_and_charges():
+    """Regression test: a high-drain (1.30x) robot with a 1.75x payload anomaly in the far
+    corner (Recv Dock W4 Cold: 82, 835) and heavy hub occupancy MUST clear its payload anomaly
+    upon handoff, lock onto the nearest online hub without bouncing, and dock & recharge safely!"""
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, chargers_per_base=10.0, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r = RobotModel(22, 82.0, 835.0, cfg, FACTORY_BASES, drain_factor=1.30, warehouse=wh, ef_type=EF_VISION)
+    t = TaskSpec(99, 82.0, 835.0, 3.0, priority=5, kind=TRANSPORT,
+                 dx=1315.0, dy=645.0, work_time=10.0, ef_required=EF_VISION, part_type='fragile_bin')
+    r.set_battery(100.0)
+    assert r.assign(t) == []
+    r.state = CARRYING
+    r.mission_drain = r.observed_mission_drain = 1.75
+
+    # Drop battery to PoNR trigger (`esc + 1.0%`) while 10 stalls on Hub 1 are occupied (2 stalls free)
+    occupied_neighbors = [bay_point(FACTORY_BASES[0], i, structured=True, factory_mode=True) for i in range(1, 11)]
+    esc = r.escape_energy_from(r.x, r.y, 0.78)
+    r.set_battery(esc + 1.0)
+
+    ev = r.step(0.1, occupied_neighbors)
+    assert len(ev) == 1 and ev[0][:3] == ('released', 99, 'low_battery')
+    assert r.mission_drain == 1.0 and r.observed_mission_drain == 1.0
+    assert r.state == RETURNING
+
+    for _ in range(600):
+        r.step(0.1, occupied_neighbors)
+        assert r.state != DEAD
+        if r.state == CHARGING:
+            break
+    assert r.state == CHARGING and r.battery > 4.0
+
+

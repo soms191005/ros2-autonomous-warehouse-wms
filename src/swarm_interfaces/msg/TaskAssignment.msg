@@ -9,3 +9,9 @@ bool has_drop
 float64 dx
 float64 dy
 float64 work_time
+string ef_required
+string part_type
+int32 shelf_tier
+bool has_rack
+float64 rack_x
+float64 rack_y

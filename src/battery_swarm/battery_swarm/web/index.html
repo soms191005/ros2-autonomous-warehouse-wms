@@ -1,472 +1,2061 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Battery Swarm</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROS 2 Autonomous Warehouse &amp; WMS Digital Twin</title>
 <meta name="color-scheme" content="dark">
 <style>
-/* One dark theme (control-room style). Colour = attention: normal is neutral, amber = caution, red = critical. */
-:root{--bg:#12151c;--panel:#1a1f2a;--panel2:#202634;--line:#2a3140;--fg:#e8ebf1;--mute:#9aa3b5;--faint:#6b7486;
-  --blue:#4da3ff;--teal:#2dd4bf;--amber:#ffb302;--red:#ff5a5a;--idle:#8b94a7;--neutral:#d6dbe4}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.01em}
-h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);margin:0;font-weight:600}
-header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line)}
-.sub{color:var(--mute);font-size:13px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
-.pill i{width:8px;height:8px;border-radius:50%;background:var(--teal)}
-.pill.stale i{background:var(--amber)}.pill.down i{background:var(--red)}.pill.down{color:var(--red)}
-.controls{margin-left:auto;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
-.seg button{border:0;border-radius:0;border-right:1px solid var(--line);background:var(--panel)}.seg button:last-child{border-right:0}
-button{font:inherit;font-size:13px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
-button:hover{background:var(--panel2)}button.on{background:var(--blue);border-color:var(--blue);color:#06101f;font-weight:600}
-button.pri{background:var(--blue);border-color:var(--blue);color:#06101f;font-weight:600}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
-input,select{font:inherit;font-size:13px;padding:5px 7px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:78px}
-select{width:auto}
-label{display:block;font-size:11px;color:var(--mute);margin-bottom:2px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:12px 18px 0}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-width:0}
-.kpi .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.15}
-.kpi .k{font-size:12px;color:var(--mute)}.kpi .c{font-size:12px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kpi .row1{display:flex;justify-content:space-between;align-items:flex-end;gap:6px}
-.kpi svg{width:84px;height:26px;flex:none}
-.kpi.alert{border-color:var(--red)}.kpi.alert .v{color:var(--red)}
-.warn{color:var(--amber)}.crit{color:var(--red)}
-main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(360px,1fr);gap:12px;padding:12px 18px 18px}
-@media(max-width:1150px){main{grid-template-columns:minmax(0,1fr)}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
-.card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-.stack{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
-/* Big boxes keep their size; only their contents change. The robots card takes whatever height
-   is left in the right column (so it always lines up with the map card) and scrolls inside. */
-.fill{flex:1 1 0;min-height:240px;display:flex;flex-direction:column}
-.fill .scroll{flex:1 1 0;min-height:0;max-height:none}
-.fixed{height:400px;display:flex;flex-direction:column}
-.fixed .scroll,.fixed .log{flex:1 1 0;min-height:0;max-height:none}
-canvas{display:block;width:100%;aspect-ratio:1000/600;height:auto;border-radius:7px;background:#0e1117;cursor:default}
-canvas.placing{cursor:crosshair}.dim{opacity:.45;transition:opacity .3s}
-.toggles{display:flex;gap:6px}.toggles button{font-size:12px;padding:3px 9px}
-.legend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 14px;margin-top:10px;font-size:12px;color:var(--mute)}
-@media(max-width:700px){.legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.legend b{display:block;color:var(--fg);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
-.legend span{display:flex;align-items:center;gap:6px;white-space:nowrap}.legend svg{width:16px;height:16px;flex:none}
-.form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.form .hint{font-size:12px;color:var(--mute);flex-basis:100%}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
-th{color:var(--mute);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
-td{padding:4px 6px;border-bottom:1px solid #222836;white-space:nowrap}
-.num{text-align:right}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel2)}tr.sel{background:#4da3ff22;box-shadow:inset 3px 0 var(--blue)}
-.scroll{max-height:340px;overflow:auto}
-.st{display:inline-flex;align-items:center;gap:6px}
-.dot{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-size:10px;color:#0b0e14;font-weight:700;flex:none}
-.bb{position:relative;width:74px;height:8px;background:#2a3140;border-radius:4px;display:inline-block;vertical-align:middle}
-.bb i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
-.bb b{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--mute)}
-.pb{width:56px;height:6px;background:#2a3140;border-radius:3px;display:inline-block;vertical-align:middle;overflow:hidden}.pb i{display:block;height:100%;background:var(--blue)}
-.k-glyph{display:inline-block;width:14px;text-align:center;color:var(--neutral)}
-#detail{display:grid;grid-template-columns:86px minmax(0,1fr);grid-auto-rows:22px;column-gap:14px;row-gap:2px;font-size:13px;align-items:center}
-#detail>span{color:var(--mute)}
-#detail>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}   /* one line per row, always */
-#detail .none{color:var(--faint)}
-.empty{color:var(--mute);font-size:13px}
-.ops{display:flex;gap:8px;align-items:end;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{font-size:12px;padding:2px 9px;border-radius:99px}
-.chips button.off{opacity:.45;text-decoration:line-through}
-.log{max-height:300px;overflow:auto;font-size:12.5px}
-.log div{display:grid;grid-template-columns:62px 16px 1fr;gap:6px;padding:4px 2px;border-bottom:1px solid #222836;cursor:pointer}
-.log div:hover{background:var(--panel2)}.log time{color:var(--faint);font-variant-numeric:tabular-nums}
-.log.hide-assigned .assigned,.log.hide-deferred .deferred,.log.hide-handoff .handoff,.log.hide-infeasible .infeasible,.log.hide-relay .relay{display:none}
-.sev-assigned{color:var(--blue)}.sev-relay{color:var(--teal)}.sev-deferred{color:var(--amber)}.sev-handoff{color:var(--amber)}.sev-infeasible{color:var(--red)}
-#tip{position:fixed;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:12px;display:none;z-index:5;max-width:280px}
-@media (prefers-reduced-motion: reduce){*{transition:none!important}}
-</style></head><body>
+:root {
+  --bg: #090c12;
+  --bg2: #0f141e;
+  --panel: #141b28;
+  --panel2: #1b2436;
+  --panel3: #232f46;
+  --line: #263249;
+  --line2: #364768;
+  --fg: #edf2fa;
+  --mute: #94a3b8;
+  --faint: #64748b;
+  --blue: #4da3ff;
+  --cyan: #38bdf8;
+  --teal: #2dd4bf;
+  --green: #34d399;
+  --amber: #f59e0b;
+  --orange: #fb923c;
+  --red: #f87171;
+  --purple: #c084fc;
+  --idle: #7d8ca3;
+  --neutral: #d5deec;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font: 13px/1.42 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input, select { font: inherit; }
+
+header {
+  display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+  padding: 10px 16px; background: linear-gradient(180deg, #151d2c 0%, #0f1520 100%);
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 34px; height: 34px; border-radius: 8px;
+  background: radial-gradient(circle at 30% 30%, #2dd4bf, #2563eb);
+  display: grid; place-items: center; font-weight: 800; color: #fff;
+  box-shadow: 0 0 18px rgba(45,212,191,0.32); font-size: 13px;
+}
+h1 { font-size: 15px; margin: 0; font-weight: 700; letter-spacing: .015em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sub { color: var(--mute); font-size: 11.5px; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); margin: 0; font-weight: 650; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
+  padding: 3px 9px; border-radius: 99px; background: var(--panel);
+  border: 1px solid var(--line); color: var(--fg); font-weight: 500;
+}
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+.pill.stale i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.pill.down { border-color: var(--red); color: var(--red); }
+.pill.down i { background: var(--red); box-shadow: none; }
+.pill.replay { border-color: var(--amber); color: var(--amber); background: rgba(245,158,11,0.1); }
+.badge-pol {
+  font-size: 11px; padding: 2px 8px; border-radius: 6px;
+  background: rgba(77,163,255,0.13); border: 1px solid rgba(77,163,255,0.35); color: #93c5fd;
+}
+
+.hdr-right { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--bg2); }
+.seg button { border: 0; border-radius: 0; border-right: 1px solid var(--line); background: transparent; padding: 5px 9px; font-size: 12px; color: var(--mute); }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--panel2); color: var(--fg); }
+
+button {
+  padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); cursor: pointer; font-size: 12px;
+  transition: background .12s, border-color .12s;
+}
+button:hover:not(:disabled) { background: var(--panel2); border-color: var(--line2); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.on, button.on:hover:not(:disabled) { background: rgba(77,163,255,0.22); border-color: var(--blue); color: #bfe0ff; font-weight: 600; }
+.seg button.on, .seg button.on:hover:not(:disabled) { background: var(--blue); border-color: var(--blue); color: #051020; font-weight: 650; }
+button.pri, button.pri:hover:not(:disabled) { background: var(--blue); border-color: var(--blue); color: #04101f; font-weight: 650; }
+button.chaos-btn { background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.35); color: #fcd34d; }
+button.chaos-btn:hover { background: rgba(245,158,11,0.2); border-color: var(--amber); }
+button.danger-btn { background: rgba(248,113,113,0.1); border-color: rgba(248,113,113,0.35); color: #fca5a5; }
+button.danger-btn:hover { background: rgba(248,113,113,0.2); border-color: var(--red); }
+
+input, select {
+  padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg2); color: var(--fg); font-size: 12px;
+}
+label { display: block; font-size: 10.5px; color: var(--mute); margin-bottom: 2px; text-transform: uppercase; letter-spacing: .04em; }
+
+/* Chaos Bar */
+.chaos-bar {
+  display: flex; align-items: center; gap: 7px; padding: 6px 16px;
+  background: #0d121b; border-bottom: 1px solid var(--line); overflow-x: auto;
+}
+.chaos-bar .tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--amber); margin-right: 4px; white-space: nowrap; }
+
+/* KPI Strip */
+.kpis {
+  display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr));
+  gap: 9px; padding: 10px 16px 0;
+}
+@media (max-width: 1280px) { .kpis { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
+@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(140px, 1fr)); } }
+.kpi {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px 11px; min-width: 0;
+}
+.kpi .k { font-size: 11px; color: var(--mute); font-weight: 500; }
+.kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.18; margin-top: 1px; }
+.kpi .c { font-size: 11px; color: var(--mute); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .row1 { display: flex; justify-content: space-between; align-items: flex-end; gap: 6px; }
+.kpi svg { width: 76px; height: 23px; flex: none; }
+.kpi.alert { border-color: var(--red); background: rgba(248,113,113,0.06); }
+.kpi.alert .v { color: var(--red); }
+.warn { color: var(--amber); } .crit { color: var(--red); } .good { color: var(--teal); }
+
+/* Live Assembly Pipeline Strip */
+.pipeline {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 8px; padding: 9px 16px 0; align-items: stretch;
+}
+@media (max-width: 1100px) { .pipeline { grid-template-columns: repeat(2, 1fr); } }
+.cell-pill {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; position: relative;
+}
+.cell-pill.starved { border-color: rgba(245,158,11,0.55); }
+.cell-pill .top { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
+.cell-pill .bufs { display: flex; gap: 5px; flex-wrap: wrap; font-size: 10.5px; }
+.buf-tag { padding: 1px 6px; border-radius: 4px; background: var(--bg2); border: 1px solid var(--line); }
+.buf-tag.zero { border-color: var(--red); color: #fca5a5; background: rgba(248,113,113,0.12); }
+.cell-prog { height: 4px; background: #1d2638; border-radius: 2px; overflow: hidden; }
+.cell-prog i { display: block; height: 100%; background: var(--teal); transition: width .15s; }
+.rover-out {
+  background: linear-gradient(135deg, rgba(45,212,191,0.14), rgba(59,130,246,0.14));
+  border: 1px solid rgba(45,212,191,0.45); border-radius: 8px; padding: 6px 14px;
+  display: flex; flex-direction: column; justify-content: center; white-space: nowrap;
+}
+
+/* Main Grid */
+main {
+  display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(395px, 1fr);
+  gap: 11px; padding: 10px 16px 16px; align-items: start;
+}
+@media (max-width: 1200px) { main { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; min-width: 0; }
+.card-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+
+/* Viewport */
+.vp-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.vp-bar .spacer { flex: 1; }
+.vp-bar button { padding: 4px 8px; font-size: 11.5px; }
+.canvas-wrap { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: #070a10; }
+canvas#map { display: block; width: 100%; aspect-ratio: 1800 / 1000; height: auto; cursor: grab; user-select: none; }
+canvas#map:active { cursor: grabbing; }
+canvas#map.crosshair { cursor: crosshair; }
+.hud-overlay { position: absolute; top: 8px; left: 10px; pointer-events: none; display: flex; gap: 6px; flex-wrap: wrap; }
+.hud-chip { background: rgba(9,12,18,0.84); backdrop-filter: blur(6px); border: 1px solid rgba(54,71,104,0.75); border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--mute); }
+.hud-chip b { color: var(--fg); }
+.cam-hint { position: absolute; bottom: 8px; right: 10px; pointer-events: none; background: rgba(9,12,18,0.8); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font-size: 10.5px; color: var(--mute); }
+
+/* DVR */
+.dvr { display: flex; align-items: center; gap: 9px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--line); }
+.dvr-track { position: relative; flex: 1; display: flex; align-items: center; height: 20px; }
+.dvr-track input[type=range] { width: 100%; margin: 0; padding: 0; background: transparent; border: 0; accent-color: var(--blue); cursor: pointer; }
+.dvr-time { font-variant-numeric: tabular-nums; font-size: 11.5px; min-width: 88px; text-align: right; color: var(--mute); }
+
+/* Legend & Form */
+.legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--mute); }
+@media (max-width: 720px) { .legend { grid-template-columns: repeat(2, 1fr); } }
+.legend > div { min-width: 0; overflow: hidden; }
+.legend b { display: block; color: var(--fg); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
+.legend span { display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form { display: flex; gap: 7px; flex-wrap: wrap; align-items: end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.form input { width: 64px; }
+.form .hint { font-size: 11px; color: var(--mute); flex-basis: 100%; }
+
+/* Right Workbench */
+.workbench { display: flex; flex-direction: column; min-height: 620px; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--bg2); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 9px; }
+.tabs button { border: 0; background: transparent; color: var(--mute); padding: 6px 5px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.tabs button.on, .tabs button.on:hover { background: var(--panel2); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
+.tab-pane { display: none; flex-direction: column; gap: 9px; flex: 1; min-height: 0; }
+.tab-pane.on { display: flex; }
+
+.subcard { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+.kv-grid { display: grid; grid-template-columns: 82px minmax(0, 1fr); row-gap: 3.5px; column-gap: 10px; font-size: 12px; align-items: center; }
+.kv-grid > span { color: var(--mute); font-size: 11px; }
+.kv-grid > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ef-pill { display: inline-block; flex: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; letter-spacing: .04em; }
+.ef-fork { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(245,158,11,0.45); }
+.ef-gripper { background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.45); }
+.ef-vision { background: rgba(192,132,252,0.2); color: #e9d5ff; border: 1px solid rgba(192,132,252,0.45); }
+.ef-any { background: rgba(148,163,184,0.15); color: var(--mute); }
+
+.st-pill { display: inline-block; font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; letter-spacing: .03em; }
+.st-DIRECT_SPRINT { background: rgba(56,189,248,0.22); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.45); }
+.st-NOMINAL_CRUISE { background: rgba(77,163,255,0.16); color: #93c5fd; border: 1px solid rgba(77,163,255,0.35); }
+.st-ECO_CONSERVE { background: rgba(52,211,153,0.22); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.5); }
+.st-SAFE_HANDOFF { background: rgba(248,113,113,0.22); color: #fca5a5; border: 1px solid rgba(248,113,113,0.5); }
+.st-HUB_RECHARGE { background: rgba(45,212,191,0.18); color: #5eead4; border: 1px solid rgba(45,212,191,0.4); }
+.st-STANDBY { background: rgba(148,163,184,0.12); color: var(--mute); }
+
+.thought-box {
+  margin-bottom: 8px; padding: 7px 9px; border-radius: 7px;
+  background: #090d15; border: 1px solid #25334d; border-left: 3px solid var(--teal);
+  font-size: 11.5px; color: #dbeafe; line-height: 1.38; min-height: 42px;
+}
+.ponr-bar { position: relative; height: 9px; background: #1c2536; border-radius: 5px; overflow: hidden; margin-top: 4px; }
+.ponr-bar .soc { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; transition: width .15s; }
+.ponr-bar .ponr-zone { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(248,113,113,0.32), rgba(248,113,113,0.32) 4px, rgba(248,113,113,0.12) 4px, rgba(248,113,113,0.12) 8px); border-right: 2px solid var(--red); }
+
+.bayes-box { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+.bayes-svg { width: 100%; height: 60px; display: block; background: #080b11; border-radius: 6px; border: 1px solid #1d2638; margin-top: 4px; }
+
+.bid-list { display: flex; flex-direction: column; gap: 4px; max-height: 225px; overflow-y: auto; margin-top: 6px; padding-right: 2px; }
+.bid-row { display: grid; grid-template-columns: 74px 1fr auto; gap: 7px; align-items: center; padding: 4px 6px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); font-size: 11px; cursor: pointer; }
+.bid-row:hover { border-color: var(--line2); }
+.bid-row.win { border-color: var(--teal); background: rgba(45,212,191,0.09); }
+.bid-bar { height: 7px; background: #1e2738; border-radius: 4px; overflow: hidden; display: flex; }
+.bid-bar i { height: 100%; display: block; }
+.rtag { font-size: 9.5px; padding: 1px 5px; border-radius: 4px; font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+.rtag.win { background: rgba(45,212,191,0.2); color: var(--teal); }
+.rtag.ok { background: rgba(77,163,255,0.16); color: var(--blue); }
+.rtag.rej { background: rgba(248,113,113,0.15); color: #fca5a5; }
+.rtag.ef { background: rgba(192,132,252,0.14); color: #d8b4fe; }
+.rtag.wait { background: rgba(148,163,184,0.14); color: var(--mute); }
+
+/* Policy & Chaos Guide Box */
+.guide-note { font-size: 11.5px; color: #cbd5e1; background: rgba(77,163,255,0.08); border-left: 3px solid var(--blue); padding: 6px 9px; border-radius: 4px; margin-bottom: 7px; line-height: 1.4; }
+.preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.preset-btn { text-align: left; padding: 7px 9px; border-radius: 7px; display: flex; flex-direction: column; gap: 2px; }
+.preset-btn b { font-size: 11.5px; color: var(--fg); }
+.preset-btn span { font-size: 10.5px; color: var(--mute); white-space: normal; }
+.slider-row { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.slider-row .top { display: flex; justify-content: space-between; font-size: 11px; }
+.slider-row input[type=range] { width: 100%; accent-color: var(--blue); padding: 0; border: 0; }
+.switch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px; }
+.sw-btn { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; font-size: 11px; }
+.hub-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 6px; }
+.hub-card { padding: 6px 8px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+.hub-card.off { border-color: var(--red); background: rgba(248,113,113,0.08); }
+
+.chart-svg { width: 100%; height: 110px; display: block; background: #080b11; border-radius: 6px; border: 1px solid #1d2638; margin-top: 5px; }
+.ledger-bar { height: 11px; border-radius: 6px; overflow: hidden; display: flex; background: #1c2434; margin: 6px 0; }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+th { color: var(--mute); font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; text-align: left; padding: 5px 5px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 2; white-space: nowrap; }
+td { padding: 4px 5px; border-bottom: 1px solid #1c2434; white-space: nowrap; }
+.num { text-align: right; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--panel2); }
+tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue); }
+.scroll { overflow: auto; max-height: 490px; }
+.bottom-card { height: 335px; display: flex; flex-direction: column; }
+.bottom-card .scroll, .bottom-card .log { flex: 1 1 0; min-height: 0; max-height: none; }
+
+.st { display: inline-flex; align-items: center; gap: 5px; }
+.dot { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 9px; color: #080c14; font-weight: 700; flex: none; }
+.bb { position: relative; width: 54px; height: 6px; background: #232c3d; border-radius: 3px; display: inline-block; vertical-align: middle; }
+.bb i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.pb { width: 42px; height: 5px; background: #232c3d; border-radius: 3px; display: inline-block; vertical-align: middle; overflow: hidden; }
+.pb i { display: block; height: 100%; background: var(--blue); }
+
+.chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.chips button { font-size: 10.5px; padding: 2px 8px; border-radius: 99px; }
+.chips button.off { opacity: .4; text-decoration: line-through; }
+.log { overflow: auto; font-size: 11.5px; }
+.log div { display: grid; grid-template-columns: 56px 14px 1fr; gap: 6px; padding: 4px 3px; border-bottom: 1px solid #1c2333; cursor: pointer; }
+.log div:hover { background: var(--panel2); }
+.log time { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 10.5px; }
+.log.hide-assigned .assigned, .log.hide-deferred .deferred, .log.hide-handoff .handoff,
+.log.hide-infeasible .infeasible, .log.hide-relay .relay, .log.hide-eco .eco, .log.hide-chaos .chaos, .log.hide-chaos .policy { display: none; }
+.sev-assigned { color: var(--blue); } .sev-relay { color: var(--teal); } .sev-eco { color: var(--green); }
+.sev-deferred, .sev-handoff { color: var(--amber); }
+.sev-infeasible, .sev-chaos { color: var(--red); } .sev-policy { color: var(--purple); }
+
+#tip {
+  position: fixed; pointer-events: none; background: rgba(16,22,34,0.96);
+  backdrop-filter: blur(8px); border: 1px solid var(--line2); border-radius: 8px;
+  padding: 7px 10px; font-size: 11.5px; display: none; z-index: 50; max-width: 320px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+}
+</style>
+</head>
+<body>
+
 <header>
- <div><h1>Battery Swarm</h1><div class="sub">battery-aware task allocation &middot; ROS&nbsp;2</div></div>
- <span class="pill" id="conn" role="status"><i></i><span>connecting&hellip;</span></span>
- <div class="controls">
-  <div><label>Simulation speed</label><div class="seg" id="speed"><button data-s="1">1&times;</button><button data-s="3">3&times;</button><button data-s="5">5&times;</button></div></div>
-  <div><label>Task generation</label><button id="auto">Auto tasks</button></div>
- </div>
+  <div class="brand">
+    <div class="brand-mark">WM</div>
+    <div>
+      <h1>ROS 2 Autonomous Warehouse &amp; WMS Twin <span class="badge-pol" id="pol-badge">Risk Gate ε=1% · EF-Matched</span></h1>
+      <div class="sub">ABC Velocity Slotting (Zones C &middot; B &middot; Golden A) &middot; Dual-Command Backhauls &middot; 30 Self-Aware Mobile Manipulators</div>
+    </div>
+  </div>
+  <span class="pill" id="conn" role="status"><i></i><span>connecting&hellip;</span></span>
+  <div class="hdr-right">
+    <div>
+      <label>Warehouse Twin View</label>
+      <div class="seg" id="view-mode">
+        <button data-v="3d" class="on">3D Isometric Warehouse</button>
+        <button data-v="2d">2D Warehouse CAD</button>
+      </div>
+    </div>
+    <div>
+      <label>Sim Speed (1&times; = Real-Time)</label>
+      <div class="seg" id="speed">
+        <button data-s="0.5">0.5&times;</button>
+        <button data-s="1" class="on">1&times;</button>
+        <button data-s="2">2&times;</button>
+        <button data-s="4">4&times;</button>
+        <button data-s="8">8&times;</button>
+      </div>
+    </div>
+    <div>
+      <label>WMS Order Wave</label>
+      <button id="auto" class="on">Auto WMS Wave: ON</button>
+    </div>
+  </div>
 </header>
 
-<section class="kpis" aria-label="Fleet summary">
- <div class="kpi" id="k-fleet"><div class="k">Robots</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
- <div class="kpi" id="k-batt"><div class="k">Average battery</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
- <div class="kpi" id="k-open"><div class="k">Open tasks</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
- <div class="kpi" id="k-done"><div class="k">Completed</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
- <div class="kpi" id="k-hand"><div class="k">Handoffs</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+<div class="chaos-bar" aria-label="Live Stress Tests">
+  <span class="tag">&#9889; Stress-Test Disasters:</span>
+  <button class="chaos-btn" data-chaos="surge" title="Floods the WMS with 12 urgent Prime wave picks across all 3 robot arm types">&#9889; Prime Order Surge</button>
+  <button class="chaos-btn" data-chaos="blackout" title="Cuts power to Charging Hub 2 — watch docked robots unplug and evacuate to online hubs">&#128268; Hub 2 Power Outage</button>
+  <button class="chaos-btn" data-chaos="spill" title="Drops hazmat barriers across rack aisles — robots immediately detour around them via A*">&#128679; Aisle Spill Detours</button>
+  <button class="danger-btn" data-chaos="brownout" title="Drops 5 working robots to 8% battery — watch them set totes down for rescue robots">&#128267; 5&times; Battery Brownout</button>
+  <button class="chaos-btn" data-chaos="long_relay" title="Dispatches a heavy cross-dock pallet from Recv Dock W1 to Carrier Dock E4 split across relay robots">&#8644; Cross-Dock Relay</button>
+  <button id="btn-reset" title="Restores clean defaults, clears spills, turns all chargers back on, and tops up low robots">&#8634; Reset Clean Warehouse</button>
+</div>
+
+<section class="kpis" aria-label="Executive Warehouse Telemetry">
+  <div class="kpi" id="k-fleet"><div class="k">Mobile Manipulators</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-batt"><div class="k">Fleet Mean Battery</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-open"><div class="k">WMS Active Queue</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-done"><div class="k">WMS Fulfillment</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-hand"><div class="k">Backhauls &amp; Rescues</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-hubs"><div class="k">4 Charging Hubs</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
 </section>
 
+<!-- Live Goods-to-Person Put-Walls & ABC Slotting Telemetry -->
+<section class="pipeline" id="pipeline" aria-label="Goods-to-Person Put-Walls and WMS Slotting Telemetry"></section>
+
 <main>
- <section class="card">
-  <div class="card-h"><h2>Warehouse map</h2>
-   <div class="toggles"><button id="t-labels" class="on" aria-pressed="true">Labels</button><button id="t-routes" class="on" aria-pressed="true">Routes</button></div></div>
-  <canvas id="map" aria-label="Map of robots, tasks and charging bases"></canvas>
-  <div class="legend" id="legend"></div>
-  <form class="form" id="addf" autocomplete="off">
-   <div><label for="f-kind">Task kind</label><select id="f-kind" name="kind"></select></div>
-   <div><label for="f-x">Pickup x</label><input id="f-x" name="x" value="300" inputmode="numeric"></div>
-   <div><label for="f-y">Pickup y</label><input id="f-y" name="y" value="150" inputmode="numeric"></div>
-   <div class="drop"><label for="f-dx">Drop-off x</label><input id="f-dx" name="dx" value="800" inputmode="numeric"></div>
-   <div class="drop"><label for="f-dy">Drop-off y</label><input id="f-dy" name="dy" value="450" inputmode="numeric"></div>
-   <div><label for="f-p">Priority 1&ndash;5</label><input id="f-p" name="priority" value="3" inputmode="numeric"></div>
-   <div><label for="f-w">Work energy %</label><input id="f-w" name="work_cost" placeholder="auto"></div>
-   <button type="button" id="place">Place on map</button>
-   <button class="pri">Add task</button>
-   <div class="hint" id="f-hint"></div>
-  </form>
- </section>
+  <!-- Left Column: 1800x1000 Autonomous Warehouse Viewport -->
+  <section class="card">
+    <div class="vp-bar">
+      <div class="seg" id="tool-mode">
+        <button data-m="select" class="on">&#128433; Inspect</button>
+        <button data-m="place">&#128205; Dispatch Task</button>
+        <button data-m="blockade">&#128679; Blockade Tool</button>
+      </div>
+      <div class="spacer"></div>
+      <button id="t-routes" class="on">Routes</button>
+      <button id="t-trails" class="on">Trails</button>
+      <button id="t-heat">Heatmap</button>
+      <button id="t-stations" class="on">Labels</button>
+      <button id="t-follow">&#127919; Follow AMR</button>
+      <button id="t-reset-cam">Reset Cam</button>
+    </div>
 
- <div class="stack">
-  <section class="card"><div class="card-h"><h2>Selected robot</h2><span class="sub" id="d-hint">click a robot on the map or a row below</span></div>
-   <div id="detail"></div>
-   <div class="ops"><div><label for="fb-val">Force battery %</label><input id="fb-val" value="8"></div><button id="fb" disabled>Apply to selected</button>
-    <span class="sub" style="font-size:12px">demo: forces a mid-task handoff</span></div>
+    <div class="canvas-wrap">
+      <canvas id="map" aria-label="Autonomous warehouse and WMS 3D/2D digital twin"></canvas>
+      <div class="hud-overlay">
+        <span class="hud-chip"><b>West:</b> Recv Docks &amp; Zone-C Reserve</span>
+        <span class="hud-chip"><b>Mid:</b> Zone-B &amp; <span style="color:#fbbf24">Zone-A Golden Racks</span></span>
+        <span class="hud-chip"><b>East:</b> Put-Walls P1–P4 &amp; Carrier Docks</span>
+        <span class="hud-chip" id="hud-blk"><b>0</b> Blockades</span>
+      </div>
+      <div class="cam-hint" id="cam-hint">Drag horizontally to orbit 360° &middot; Drag vertically to tilt &middot; Scroll to zoom</div>
+    </div>
+
+    <div class="dvr">
+      <button id="dvr-play" title="Pause or play historical replay">&#10074;&#10074;</button>
+      <div class="dvr-track">
+        <input type="range" id="dvr-range" min="0" max="0" value="0" step="1">
+      </div>
+      <span class="dvr-time" id="dvr-label">&#9679; LIVE</span>
+      <button id="dvr-live" class="pri" disabled>Go Live</button>
+    </div>
+
+    <div class="legend" id="legend"></div>
+
+    <form class="form" id="addf" autocomplete="off">
+      <div><label for="f-part">SKU / WMS Task</label>
+        <select id="f-part" name="part_type">
+          <option value="fast_tote">Zone-A Express Tote [GRIP]</option>
+          <option value="std_tote">Zone-B Order Tote [GRIP]</option>
+          <option value="fragile_bin">Fragile / Cold SKU [VISN]</option>
+          <option value="bulk_pallet">Zone-C Bulk Pallet [FORK]</option>
+          <option value="replen_case">ABC Forward Replen [FORK]</option>
+          <option value="ship_cage">Sealed Carrier Cage [FORK]</option>
+          <option value="empty_tote">Empty Tote Backhaul [GRIP]</option>
+          <option value="cycle_audit">3D LiDAR Cycle-Count [VISN]</option>
+        </select>
+      </div>
+      <div><label for="f-kind">Action</label><select id="f-kind" name="kind"></select></div>
+      <div><label for="f-x">From X</label><input id="f-x" name="x" value="968"></div>
+      <div><label for="f-y">From Y</label><input id="f-y" name="y" value="202"></div>
+      <div class="drop"><label for="f-dx">To X</label><input id="f-dx" name="dx" value="1315"></div>
+      <div class="drop"><label for="f-dy">To Y</label><input id="f-dy" name="dy" value="355"></div>
+      <div><label for="f-tier">Shelf Tier</label>
+        <select id="f-tier" name="shelf_tier"><option value="1">Tier 1 (Low)</option><option value="2" selected>Tier 2 (Mid)</option><option value="3">Tier 3 (High)</option></select>
+      </div>
+      <div><label for="f-p">Prio</label><input id="f-p" name="priority" value="5" style="width:48px"></div>
+      <button class="pri" type="submit">Dispatch Task</button>
+      <div class="hint" id="f-hint"></div>
+    </form>
   </section>
-  <section class="card fill"><div class="card-h"><h2>Robots</h2>
-   <div class="toggles"><button id="sort-att" class="on">Needs attention first</button><button id="sort-id">By ID</button></div></div>
-   <div class="scroll"><table><thead><tr><th>Robot</th><th>State</th><th class="num">Battery</th><th></th><th>Task</th><th>Progress</th><th class="num">ETA s</th><th class="num" title="learned drain estimate (true hidden value)">Drain &times;</th><th class="num">Done</th></tr></thead><tbody id="robots"></tbody></table></div>
+
+  <!-- Right Column: Multi-Tab Workbench -->
+  <section class="card workbench">
+    <div class="tabs" role="tablist">
+      <button class="on" data-tab="insp">Inspector &amp; Brain</button>
+      <button data-tab="fleet">30-AMR Fleet</button>
+      <button data-tab="lab">Policy &amp; Chaos</button>
+      <button data-tab="charts">Analytics</button>
+    </div>
+
+    <!-- TAB 1: Auto-Spotlight Inspector + Bayesian Drain + Capability Auction -->
+    <div class="tab-pane on" id="pane-insp">
+      <div class="subcard">
+        <div class="card-h">
+          <h2>Self-Aware AMR Reasoning &amp; Survival Guard</h2>
+          <button id="btn-spotlight" class="on" style="padding:2px 8px;font-size:10.5px" title="Automatically spotlight active robots until you click a specific one">Auto-Spotlight: ON</button>
+        </div>
+        <div class="thought-box" id="thought-box">Waiting for robot telemetry&hellip;</div>
+        <div class="kv-grid" id="detail"></div>
+        <div id="ponr-wrap" style="margin-top:6px">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
+            <span>Current SoC vs <b style="color:var(--red)">Sacred Hub-Return Reserve (PoNR)</b></span>
+            <span id="ponr-lbl">&ndash;</span>
+          </div>
+          <div class="ponr-bar"><div class="soc" id="ponr-soc"></div><div class="ponr-zone" id="ponr-min"></div></div>
+        </div>
+        <div class="bayes-box">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
+            <span>Learned Motor Drain <b style="color:var(--blue)">N(&mu;,&sigma;&sup2;)</b> vs <b style="color:var(--amber)">True Drain</b></span>
+            <span id="bayes-lbl">&ndash;</span>
+          </div>
+          <svg class="bayes-svg" id="bayes-svg" viewBox="0 0 320 60"></svg>
+        </div>
+        <div style="display:flex;gap:6px;align-items:end;margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
+          <div><label for="fb-val">Set SoC %</label><input id="fb-val" value="8" style="width:54px"></div>
+          <button id="fb" class="danger-btn">Force Low Battery</button>
+          <button id="fb-top">Top Up 100%</button>
+          <span class="sub" id="d-hint" style="margin-left:auto;font-size:10.5px">auto-tracking</span>
+        </div>
+      </div>
+
+      <div class="subcard" style="flex:1;display:flex;flex-direction:column">
+        <div class="card-h">
+          <h2>ROS 2 Auction Brain (EF Match + Risk Gate)</h2>
+          <span class="sub" id="exp-sub">&ndash;</span>
+        </div>
+        <div id="exp-meta" class="sub" style="margin-bottom:4px"></div>
+        <div class="bid-list" id="exp-list"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: 30-Robot Fleet Matrix -->
+    <div class="tab-pane" id="pane-fleet">
+      <div class="card-h" style="margin-bottom:4px">
+        <h2>30 Mobile Manipulators</h2>
+        <div class="seg">
+          <button id="sort-att" class="on">Attention First</button>
+          <button id="sort-id">By ID</button>
+        </div>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th>AMR</th><th>Hand</th><th>Strategy</th><th class="num">SoC</th><th></th><th>Order</th><th class="num">ETA</th><th class="num">Done</th></tr>
+          </thead>
+          <tbody id="robots"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: Plain-English Policy & Chaos Studio -->
+    <div class="tab-pane" id="pane-lab">
+      <div class="subcard">
+        <div class="guide-note">
+          <b>What is Policy?</b> It is the <b>decision rule</b> the ROS 2 Allocator uses to choose which robot gets each job. Switch modes below live to compare smart battery risk math against naive rules!
+        </div>
+        <h2>Choose Brain Decision Policy</h2>
+        <div class="preset-grid" style="margin-top:6px">
+          <button class="preset-btn on" data-pol="flagship">
+            <b>1. Smart Risk + Learning (Best)</b>
+            <span>Matches robot hand (EF), guarantees &le;1% low-battery risk &amp; learns each robot's motor wear</span>
+          </button>
+          <button class="preset-btn" data-pol="risk_static">
+            <b>2. Smart Risk (No Learning)</b>
+            <span>Uses safety margin that grows with trip length, without learning individual robots</span>
+          </button>
+          <button class="preset-btn" data-pol="fixed20">
+            <b>3. Simple 20% Rule</b>
+            <span>Old rule: just keep 20% battery left — under-budgets heavy cross-plant trips</span>
+          </button>
+          <button class="preset-btn" data-pol="unaware">
+            <b>4. Naive Greedy (No Safety)</b>
+            <span>Sends closest robot even at 3% battery — watch robots run out of juice in aisles!</span>
+          </button>
+        </div>
+
+        <div class="slider-row">
+          <div class="top"><span>Safety Risk Limit (&epsilon;) — lower = more cautious</span><b id="lbl-eps">1.0%</b></div>
+          <input type="range" id="sl-eps" min="0.001" max="0.15" step="0.001" value="0.01">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>WMS Wave Order Pace</span><b id="lbl-rate">0.55 / sim-s</b></div>
+          <input type="range" id="sl-rate" min="0.20" max="2.20" step="0.05" value="0.55">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>Active Fast Chargers per Hub</span><b id="lbl-chg">8 stalls / hub</b></div>
+          <input type="range" id="sl-chg" min="2" max="10" step="1" value="8">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>Mid-Trip Payload/Voltage Surprises</span><b id="lbl-surp">30%</b></div>
+          <input type="range" id="sl-surp" min="0" max="1.0" step="0.05" value="0.30">
+        </div>
+
+        <div class="switch-grid">
+          <button class="sw-btn on" id="sw-learn"><span>Learn Motor Drain</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-queue"><span>Queue Next Job Early</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-relay"><span>Split Long Trips (Relay)</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-cccv"><span>Realistic Slow &gt;80% Chg</span><b>ON</b></button>
+        </div>
+      </div>
+
+      <div class="subcard">
+        <div class="guide-note" style="border-left-color:var(--amber);background:rgba(245,158,11,0.08)">
+          <b>What is Chaos?</b> High-throughput warehouses hit real emergencies. Cut power to a charging hub below or use the top disaster buttons to see the ROS 2 swarm self-heal live!
+        </div>
+        <div class="card-h" style="margin-bottom:4px">
+          <h2>Charging Hub Breakers (4 Hubs)</h2>
+          <button id="btn-clr-blk" style="padding:3px 8px;font-size:11px">Clear All Spills</button>
+        </div>
+        <div class="hub-grid" id="hub-grid"></div>
+      </div>
+    </div>
+
+    <!-- TAB 4: Analytics -->
+    <div class="tab-pane" id="pane-charts">
+      <div class="subcard">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2>30-AMR Activity Mix (Last 4 Min)</h2>
+          <span class="sub"><b style="color:var(--blue)">&#9632;</b> Drive/Pick <b style="color:var(--amber)">&#9632;</b> Carry <b style="color:var(--teal)">&#9632;</b> Charge <b style="color:var(--idle)">&#9632;</b> Idle</span>
+        </div>
+        <svg class="chart-svg" id="ch-states" viewBox="0 0 340 110"></svg>
+      </div>
+      <div class="subcard">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2>Mean Battery SoC % vs Open WMS Queue</h2>
+          <span class="sub"><b style="color:var(--teal)">&mdash;</b> SoC % &nbsp; <b style="color:var(--amber)">&mdash;</b> Queue</span>
+        </div>
+        <svg class="chart-svg" id="ch-perf" viewBox="0 0 340 110"></svg>
+      </div>
+      <div class="subcard">
+        <h2>Warehouse Energy Breakdown</h2>
+        <div class="ledger-bar" id="ledger-bar"></div>
+        <div id="ledger-txt" class="sub" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px"></div>
+      </div>
+    </div>
   </section>
- </div>
 
- <section class="card fixed"><div class="card-h"><h2>Tasks <span class="sub" id="t-count"></span></h2></div>
-  <div class="scroll"><table><thead><tr><th>Task</th><th>Kind</th><th>Route</th><th>Status</th><th class="num">Prio</th><th class="num">Work s</th><th class="num">Est %</th><th>Robot</th><th class="num">Handoffs</th></tr></thead><tbody id="tasks"></tbody></table></div>
- </section>
+  <!-- Bottom Row: Active WMS Orders & ROS 2 Event Log -->
+  <section class="card bottom-card">
+    <div class="card-h">
+      <h2>WMS Picking, Replenishment, Backhaul &amp; Carrier Orders <span class="sub" id="t-count"></span></h2>
+      <span class="sub">Click any order to inspect robot bids &amp; 3D rack/put-wall location</span>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>SKU &amp; Hand</th><th>From &rarr; To (Tier)</th><th>Status</th><th class="num">Prio</th><th class="num">Time</th><th class="num">Est %</th><th>AMR</th></tr>
+        </thead>
+        <tbody id="tasks"></tbody>
+      </table>
+    </div>
+  </section>
 
- <section class="card fixed"><div class="card-h"><h2>Events</h2>
-  <div class="chips" id="chips"><button data-k="assigned">&#9679; Assigned</button><button data-k="deferred">&#9680; Waiting</button><button data-k="handoff">&#9650; Handoff</button><button data-k="relay">&#8644; Relay</button><button data-k="infeasible">&#10005; Infeasible</button></div></div>
-  <div class="log" id="log" role="log" aria-live="polite"></div>
- </section>
+  <section class="card bottom-card">
+    <div class="card-h">
+      <h2>Live ROS 2 Event Stream (`/swarm_events`)</h2>
+      <div class="chips" id="chips">
+        <button data-k="assigned">&#9679; Assigned</button>
+        <button data-k="eco">&#127807; Eco-Shift</button>
+        <button data-k="handoff">&#9650; Handoff</button>
+        <button data-k="relay">&#8644; Relay</button>
+        <button data-k="deferred">&#9680; Waiting</button>
+        <button data-k="chaos">&#9889; Chaos</button>
+      </div>
+    </div>
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+  </section>
 </main>
+
 <div id="tip"></div>
 
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const C = {bg:'#0e1117', line:'#2a3140', fg:'#e8ebf1', mute:'#9aa3b5', faint:'#6b7486', blue:'#4da3ff', teal:'#2dd4bf',
-           amber:'#ffb302', red:'#ff5a5a', idle:'#8b94a7', neutral:'#d6dbe4', pad:'#4da3ff'};
+const C = {
+  bg:'#070a10', floor:'#0d131f', grid:'#162033', line:'#263249', fg:'#edf2fa',
+  mute:'#94a3b8', faint:'#64748b', blue:'#4da3ff', cyan:'#38bdf8', teal:'#2dd4bf',
+  green:'#34d399', amber:'#f59e0b', orange:'#fb923c', red:'#f87171', purple:'#c084fc',
+  idle:'#7d8ca3', neutral:'#d5deec'
+};
+const PART_COL = {
+  fast_tote:'#fbbf24', std_tote:'#38bdf8', fragile_bin:'#c084fc', bulk_pallet:'#fb923c',
+  ship_cage:'#2dd4bf', replen_case:'#34d399', empty_tote:'#94a3b8', cycle_audit:'#e879f9',
+  chassis:'#fb923c', motor:'#38bdf8', battery_pack:'#34d399', pcb:'#c084fc',
+  finished_unit:'#2dd4bf', laser_qa:'#e879f9'
+};
+const PART_NAME = {
+  fast_tote:'Zone-A Express Tote', std_tote:'Zone-B Order Tote', fragile_bin:'Fragile / Cold SKU',
+  bulk_pallet:'Zone-C Bulk Pallet', ship_cage:'Sealed Carrier Cage', replen_case:'ABC Forward Replen',
+  empty_tote:'Empty Tote Backhaul', cycle_audit:'3D LiDAR Cycle-Count',
+  chassis:'Heavy Pallet SKU', motor:'Standard Bin SKU', battery_pack:'High-Density Pallet',
+  pcb:'Fragile Electronics', finished_unit:'Outbound Carrier Cage', laser_qa:'3D LiDAR Cycle-Count'
+};
+const EF_COL = {fork:'#f59e0b', gripper:'#38bdf8', vision:'#c084fc', any:'#94a3b8'};
+const EF_SHORT = {fork:'FORK', gripper:'GRIP', vision:'VISN', any:'ANY'};
+const STRAT_SHORT = {DIRECT_SPRINT:'⚡ SPRINT', NOMINAL_CRUISE:'▶ CRUISE', ECO_CONSERVE:'🌿 ECO', SAFE_HANDOFF:'🛑 HANDOFF', HUB_RECHARGE:'🔋 CHARGE', STANDBY:'IDLE'};
+const stratBadge = s => `<span class="st-pill st-${s || 'STANDBY'}">${STRAT_SHORT[s] || s || 'IDLE'}</span>`;
+
 let LIM = {low:35, reserve:20, floor:5, resume:80};
-const W = 1000, H = 600, POLL = 100, DELAY = 0.25;   // poll 10 Hz; draw 250 ms behind the newest snapshot
+let MW = 1800, MH = 1000;
+const DELAY = 0.20;
 const ACTIVE = new Set(['EXECUTING','WORKING','CARRYING']);
 const GLYPH = {IDLE:'', EXECUTING:'▶', WORKING:'●', CARRYING:'■', RETURNING:'↩', CHARGING:'⚡', DEAD:'✕'};
-const STATE_LABEL = {IDLE:'Idle', EXECUTING:'Driving to task', WORKING:'Working', CARRYING:'Carrying load', RETURNING:'Returning to charge', CHARGING:'Charging', DEAD:'Battery dead'};
-const KG = {pick:'●', transport:'◆', scan:'▲', restock:'✚'};
-let KLABEL = {pick:'Pick', transport:'Transport', scan:'Inventory scan', restock:'Restock'};
-const stateCol = s => ACTIVE.has(s) ? C.blue : (s === 'RETURNING' || s === 'CHARGING') ? C.teal : s === 'DEAD' ? C.red : C.idle;
-const battCol = b => b < LIM.reserve ? C.red : b < LIM.low ? C.amber : C.neutral;
+const STATE_LABEL = {IDLE:'Idle', EXECUTING:'Driving to rack/dock', WORKING:'Arm picking/placing', CARRYING:'Hauling tote/pallet', RETURNING:'Returning to hub', CHARGING:'Charging', DEAD:'Depleted'};
+let KLABEL = {pick:'Rack Pick', transport:'WMS Haul', scan:'3D LiDAR Cycle-Count', restock:'Putaway'};
+
+const stateCol = s => s === 'CARRYING' ? C.amber : s === 'WORKING' ? C.cyan : s === 'EXECUTING' ? C.blue : (s === 'RETURNING' || s === 'CHARGING') ? C.teal : s === 'DEAD' ? C.red : C.idle;
+const battCol = b => b < LIM.reserve ? C.red : b < LIM.low ? C.amber : C.teal;
 const battCls = b => b < LIM.reserve ? 'crit' : b < LIM.low ? 'warn' : '';
-const post = (p, b) => fetch(p, {method:'POST', body:JSON.stringify(b)}).then(r => r.json()).catch(() => ({ok:false}));
+const post = (p, b) => fetch(p, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)}).then(r => r.json()).catch(() => ({ok:false}));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const efBadge = ef => `<span class="ef-pill ef-${ef || 'any'}">${EF_SHORT[ef] || 'ANY'}</span>`;
 
-let S = {robots:[], tasks:[], bases:[], stats:{}, events:[], history:[], kinds:[]};
-let sel = null, selTask = null, sortMode = 'att', showLabels = true, showRoutes = true;
-let lastOk = 0, placing = null, place = {}, hoverTask = null;
-/* Snapshot interpolation: keep timestamped snapshots and draw robots DELAY seconds in the past,
-   interpolating between the two snapshots either side of that instant. Uneven poll timing and
-   network jitter then no longer show up as speed jumps. */
-const snaps = [];          // [{ts, pos: Map(id -> [x, y])}], oldest first
-let clockOffset = null;    // allocator clock - browser clock (seconds), smoothed
+/* ---------- State, Auto-Spotlight, DVR & Trails ---------- */
+let S = {robots:[], tasks:[], bases:[], stats:{}, events:[], history:[], runtime:{}, blockades:[]};
+let WH = {structured:true, mode:2, width:1800, height:1000, racks:[], cells:[], zones:[], stations:[], blockades:[]};
+let KINDS_CAT = [];
 
-/* ---------- canvas: crisp at any devicePixelRatio, drawing in 1000x600 map units ---------- */
+let viewMode = '3d';         // Start in glorious 3D Isometric Factory Twin!
+let toolMode = 'select';
+let placeStep = 'pickup', place = {};
+let sel = null, selTask = null, autoSpotlight = true, hoverObj = null;
+let sortMode = 'att';
+let showRoutes = true, showTrails = true, showHeat = false, showStations = true, followRobot = false;
+
+let cam = {zoom: 1.02, panX: 0, panY: 0, yaw: -0.50, pitch: 0.74};
+let drag = null;
+
+const snaps = [];
+let clockOffset = null, lastOk = 0, sseActive = false;
+
+const dvrFrames = [];
+let replayIdx = null, replayPlaying = false;
+
+const trails = new Map();
+const HEAT_W = 60, HEAT_H = 34;
+const heatGrid = new Float32Array(HEAT_W * HEAT_H);
+
+let explainTaskId = null, explainData = null, lastExplainFetch = 0;
+
+/* ---------- Canvas Setup ---------- */
 const cv = $('map'), g = cv.getContext('2d');
-let scale = 1;
-function fit(){ const cssW = cv.clientWidth || 1000, dpr = window.devicePixelRatio || 1;
-  scale = cssW / W; cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssW * H / W * dpr);
-  g.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0); }
+let cssW = 1200, cssH = 667, dpr = 1, baseScale = 1;
+function fit() {
+  cssW = cv.clientWidth || 1200;
+  cv.style.aspectRatio = `${MW} / ${MH}`;
+  cssH = Math.round(cssW * MH / MW);
+  dpr = window.devicePixelRatio || 1;
+  baseScale = cssW / MW;
+  cv.width = Math.round(cssW * dpr);
+  cv.height = Math.round(cssH * dpr);
+}
 new ResizeObserver(fit).observe(cv); fit();
-const px = n => n / scale;                                    // CSS px -> map units
-function label(t, x, y, size = 11, fg = C.fg, align = 'left', weight = 600){
-  g.font = `${weight} ${px(size)}px system-ui, sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
-  g.lineJoin = 'round'; g.lineWidth = px(size * 0.5); g.strokeStyle = C.bg; g.strokeText(t, x, y);
-  g.fillStyle = fg; g.fillText(t, x, y); }
-function arrow(x1, y1, x2, y2, head = px(8)){ const a = Math.atan2(y2 - y1, x2 - x1);
-  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-  g.beginPath(); g.moveTo(x2, y2); g.lineTo(x2 - head * Math.cos(a - 0.45), y2 - head * Math.sin(a - 0.45));
-  g.moveTo(x2, y2); g.lineTo(x2 - head * Math.cos(a + 0.45), y2 - head * Math.sin(a + 0.45)); g.stroke(); }
-function line(x1, y1, x2, y2, col, w, dash){ g.strokeStyle = col; g.lineWidth = px(w); g.setLineDash(dash ? dash.map(px) : []);
-  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); }
-function shape(kind, x, y, r){ g.beginPath();
-  if (kind === 'transport'){ g.moveTo(x, y - r * 1.2); g.lineTo(x + r * 1.2, y); g.lineTo(x, y + r * 1.2); g.lineTo(x - r * 1.2, y); g.closePath(); }
-  else if (kind === 'scan'){ g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.15, y + r * 0.85); g.lineTo(x - r * 1.15, y + r * 0.85); g.closePath(); }
-  else if (kind === 'restock'){ const a = r * 0.42, b = r * 1.1;
-    g.moveTo(x - a, y - b); g.lineTo(x + a, y - b); g.lineTo(x + a, y - a); g.lineTo(x + b, y - a); g.lineTo(x + b, y + a); g.lineTo(x + a, y + a);
-    g.lineTo(x + a, y + b); g.lineTo(x - a, y + b); g.lineTo(x - a, y + a); g.lineTo(x - b, y + a); g.lineTo(x - b, y - a); g.lineTo(x - a, y - a); g.closePath(); }
-  else g.arc(x, y, r, 0, 2 * Math.PI); }
-function taskMark(t, x, y, emph){
-  const r = (t.priority >= 4 ? 7.5 : t.priority >= 3 ? 6.5 : 5.5);
-  const bad = t.status === 'Infeasible', assigned = t.status === 'Assigned' || t.status === 'Queued';
-  if (t.status === 'Blocked'){ shape(t.kind, x, y, r * 0.8); g.strokeStyle = 'rgba(214,219,228,0.45)'; g.lineWidth = px(1.2);
-    g.setLineDash([px(2), px(2)]); g.stroke(); g.setLineDash([]); return; }          // relay leg, load not here yet
-  shape(t.kind, x, y, r);
-  if (assigned){ g.fillStyle = emph ? C.fg : '#7d8799'; g.fill(); }
-  else { g.fillStyle = C.bg; g.fill(); }
-  g.strokeStyle = bad ? C.red : emph ? C.fg : assigned ? '#7d8799' : C.neutral; g.lineWidth = px(emph ? 2.2 : 1.6); g.stroke();
-  if (bad){ line(x - r * .6, y - r * .6, x + r * .6, y + r * .6, C.red, 1.6); line(x - r * .6, y + r * .6, x + r * .6, y - r * .6, C.red, 1.6); } }
-function pos(r){
-  if (clockOffset == null || snaps.length < 2) return [r.x, r.y];
+
+function activeState() {
+  if (replayIdx !== null && dvrFrames[replayIdx]) return dvrFrames[replayIdx].snap;
+  return S;
+}
+
+function interpPos(r) {
+  if (replayIdx !== null || clockOffset == null || snaps.length < 2) return [r.x, r.y];
   const t = performance.now() / 1000 + clockOffset - DELAY;
   let i = snaps.length - 2;
   while (i > 0 && snaps[i].ts > t) i--;
   const a = snaps[i], b = snaps[i + 1], pa = a.pos.get(r.id), pb = b.pos.get(r.id);
   if (!pa || !pb) return pb || pa || [r.x, r.y];
   const k = Math.max(0, Math.min(1, (t - a.ts) / Math.max(1e-3, b.ts - a.ts)));
-  if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 150) return k < 0.5 ? pa : pb;   // a jump (e.g. restart): don't glide
-  return [pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k]; }
-function bayOf(rid, x, y){ let best = null, bd = Infinity;
-  S.bases.forEach(b => { const d = Math.hypot(b.x - x, b.y - y); if (d < bd){ bd = d; best = b; } });
-  // robots dock at any free charger, so show the one nearest to (x, y)
-  let bay = null, d2 = Infinity; (best ? best.bays || [] : []).forEach(p => { const d = Math.hypot(p.x - x, p.y - y); if (d < d2){ d2 = d; bay = p; } });
-  return bay ? [bay.x, bay.y] : best ? [best.x, best.y] : null; }
-
-function draw(){
-  g.clearRect(0, 0, W, H);
-  const tb = new Map(S.tasks.map(t => [t.id, t]));
-  // 1. static: base pads and bays
-  S.bases.forEach(b => { const rad = Math.max(40, ...(b.bays || []).map(p => Math.hypot(p.x - b.x, p.y - b.y) + 18));
-    g.fillStyle = 'rgba(77,163,255,0.06)'; g.beginPath(); g.arc(b.x, b.y, rad, 0, 7); g.fill();
-    g.strokeStyle = 'rgba(77,163,255,0.35)'; g.lineWidth = px(1); g.setLineDash([px(4), px(4)]); g.stroke(); g.setLineDash([]);
-    (b.bays || []).forEach(p => { g.fillStyle = 'rgba(214,219,228,0.22)'; g.beginPath(); g.arc(p.x, p.y, px(2), 0, 7); g.fill(); }); });
-  // 2. route hints (all robots, faint) and transport legs
-  if (showRoutes){
-    // pickup -> drop-off only for transports in progress (waiting ones show it on hover/select)
-    S.tasks.forEach(t => { if (t.dx == null || t.status !== 'Assigned' || t.id === selTask) return;
-      g.strokeStyle = 'rgba(214,219,228,0.30)'; g.lineWidth = px(1.2); arrow(t.x, t.y, t.dx, t.dy); });
-    S.robots.forEach(r => { if (r.id === sel || r.task <= 0) return; const t = tb.get(r.task); if (!t) return;
-      const [x, y] = pos(r), tg = r.carrying && t.dx != null ? [t.dx, t.dy] : [t.x, t.y];
-      line(x, y, tg[0], tg[1], 'rgba(77,163,255,0.35)', 1, [4, 4]);
-      const q = tb.get(r.next); if (q){ const e = t.dx != null ? [t.dx, t.dy] : [t.x, t.y];   // claimed next task
-        line(e[0], e[1], q.x, q.y, 'rgba(77,163,255,0.30)', 1, [1.5, 3]); } }); }
-  // 3. tasks (drop-off squares, then markers)
-  if (hoverTask && hoverTask.dx != null && hoverTask.id !== selTask){ g.strokeStyle = C.neutral; g.lineWidth = px(1.6); arrow(hoverTask.x, hoverTask.y, hoverTask.dx, hoverTask.dy); }
-  const st0 = S.tasks.find(t => t.id === selTask);
-  if (st0 && st0.dx != null && !(S.robots.find(r => r.id === sel && r.task === st0.id))){ g.strokeStyle = C.fg; g.lineWidth = px(2.2); arrow(st0.x, st0.y, st0.dx, st0.dy); }
-  S.tasks.forEach(t => { if (t.dx == null || !(t.status === 'Assigned' || t.id === selTask || t === hoverTask)) return; const s = px(4.5);
-    g.fillStyle = C.bg; g.strokeStyle = t.id === selTask ? C.fg : C.neutral; g.lineWidth = px(1.4); g.fillRect(t.dx - s, t.dy - s, 2 * s, 2 * s); g.strokeRect(t.dx - s, t.dy - s, 2 * s, 2 * s); });
-  S.tasks.forEach(t => taskMark(t, t.x, t.y, t.id === selTask));
-  // 4. selected robot: full route = to target, loaded leg, back to its own bay (the three mission-energy terms)
-  const sr = S.robots.find(r => r.id === sel);
-  if (sr){ const [x, y] = pos(sr), t = tb.get(sr.task);
-    const by = bayOf(sr.id, x, y);
-    if (t){ const end = t.dx != null ? [t.dx, t.dy] : [t.x, t.y];
-      if (!sr.carrying) line(x, y, t.x, t.y, C.fg, 2, [6, 5]);
-      g.strokeStyle = C.fg; g.lineWidth = px(2.2); if (t.dx != null) arrow(sr.carrying ? x : t.x, sr.carrying ? y : t.y, t.dx, t.dy);
-      const q = tb.get(sr.next);
-      if (q){ line(end[0], end[1], q.x, q.y, C.blue, 2, [1.5, 4]); }
-      const fin = q ? (q.dx != null ? [q.dx, q.dy] : [q.x, q.y]) : end;
-      const home = bayOf(sr.id, fin[0], fin[1]); if (home) line(fin[0], fin[1], home[0], home[1], C.teal, 1.8, [1.5, 4]);
-    } else if (by && (sr.state === 'RETURNING')) line(x, y, by[0], by[1], C.teal, 1.8, [1.5, 4]);
-    if (by && sr.state === 'RETURNING'){ g.strokeStyle = C.teal; g.lineWidth = px(1.5); g.beginPath(); g.arc(by[0], by[1], 15, 0, 7); g.stroke(); } }
-  // 5. robots: body hue + glyph = state, outer arc length = battery
-  S.robots.forEach(r => { const [x, y] = pos(r), col = stateCol(r.state), R = 11;
-    g.lineWidth = px(3.2); g.strokeStyle = 'rgba(214,219,228,0.14)'; g.beginPath(); g.arc(x, y, R + 4.5, 0, 7); g.stroke();
-    if (r.state !== 'DEAD' && r.battery > 0){ g.strokeStyle = battCol(r.battery); g.beginPath();
-      g.arc(x, y, R + 4.5, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, r.battery / 100)); g.stroke(); }
-    g.beginPath(); g.arc(x, y, R, 0, 7);
-    if (r.state === 'IDLE'){ g.fillStyle = '#1d2330'; g.fill(); g.strokeStyle = C.idle; g.lineWidth = px(2); g.stroke(); }
-    else { g.fillStyle = r.state === 'DEAD' ? '#5a1f23' : col; g.fill(); if (r.state === 'DEAD'){ g.strokeStyle = C.red; g.lineWidth = px(2); g.stroke(); } }
-    const gl = GLYPH[r.state]; if (gl){ g.font = `700 ${px(r.state === 'CHARGING' ? 12 : 10)}px system-ui, sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = r.state === 'DEAD' ? C.red : '#0b0e14'; g.fillText(gl, x, y + px(0.5)); }
-    if (r.id === sel){ g.strokeStyle = C.fg; g.lineWidth = px(2); g.beginPath(); g.arc(x, y, R + 10, 0, 7); g.stroke(); } });
-  // 6. placement preview for the add-task form
-  if (place.x != null){ g.strokeStyle = C.amber; g.lineWidth = px(2); g.beginPath(); g.arc(place.x, place.y, 9, 0, 7); g.stroke();
-    if (place.dx != null){ arrow(place.x, place.y, place.dx, place.dy); } }
-  // 7. all text last, with halos
-  S.bases.forEach(b => { const rad = Math.max(40, ...(b.bays || []).map(p => Math.hypot(p.x - b.x, p.y - b.y) + 18));
-    label('Base ' + (b.id + 1), b.x, b.y - rad - 9, 11, '#9fc9ff', 'center'); });
-  if (showLabels) S.robots.forEach(r => { const [x, y] = pos(r); label(String(r.id), x + 14, y - 13, 11, r.id === sel ? C.fg : C.mute); });
-  if (sr){ const [x, y] = pos(sr); label(`R${sr.id} · ${Math.round(sr.battery)}%`, x, y - 34, 12, C.fg, 'center', 700); }
-  const st = S.tasks.find(t => t.id === selTask); if (st) label('T' + st.id, st.x + 11, st.y + 1, 11, C.fg);
+  if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 220) return k < 0.5 ? pa : pb;
+  return [pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k];
 }
-function frame(){ draw(); requestAnimationFrame(frame); }
+
+/* ---------- 2D & 3D Projections ---------- */
+function screenToWorld2D(ev) {
+  const rect = cv.getBoundingClientRect();
+  const sx = (ev.clientX - rect.left) * (MW / rect.width);
+  const sy = (ev.clientY - rect.top) * (MH / rect.height);
+  const cx = MW / 2 + cam.panX, cy = MH / 2 + cam.panY;
+  return [(sx - MW / 2) / cam.zoom + cx, (sy - MH / 2) / cam.zoom + cy];
+}
+
+function project3D(wx, wy, wz = 0) {
+  const dx = wx - (MW / 2 + cam.panX);
+  const dy = wy - (MH / 2 + cam.panY);
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const rx = dx * cy - dy * sy;
+  const ry = dx * sy + dy * cy;
+  const sp = Math.sin(cam.pitch), cp = Math.cos(cam.pitch);
+  const zScale = cam.zoom * 0.80;
+  const sx = MW / 2 + rx * zScale;
+  const sy2 = MH * 0.53 + (ry * sp - wz * cp * 1.45) * zScale;
+  const depth = ry * cp + wz * sp * 0.22;
+  return [sx, sy2, depth];
+}
+
+function screenToWorld3D(ev) {
+  const rect = cv.getBoundingClientRect();
+  const sx = (ev.clientX - rect.left) * (MW / rect.width);
+  const sy = (ev.clientY - rect.top) * (MH / rect.height);
+  const zScale = cam.zoom * 0.80;
+  const rx = (sx - MW / 2) / zScale;
+  const ry = (sy - MH * 0.53) / (zScale * Math.sin(cam.pitch));
+  const cy = Math.cos(-cam.yaw), syaw = Math.sin(-cam.yaw);
+  return [rx * cy - ry * syaw + MW / 2 + cam.panX, rx * syaw + ry * cy + MH / 2 + cam.panY];
+}
+
+const eventToWorld = ev => viewMode === '3d' ? screenToWorld3D(ev) : screenToWorld2D(ev);
+const px = n => n / (baseScale * (viewMode === '2d' ? cam.zoom : 1));
+
+function drawLabel(t, x, y, size = 11, fg = C.fg, align = 'left', weight = 650) {
+  const fs = size / baseScale / (viewMode === '2d' ? cam.zoom : 1);
+  g.font = `${weight} ${fs}px Inter, system-ui, sans-serif`;
+  g.textAlign = align; g.textBaseline = 'middle';
+  g.lineJoin = 'round'; g.lineWidth = fs * 0.42;
+  g.strokeStyle = 'rgba(7,10,16,0.92)'; g.strokeText(t, x, y);
+  g.fillStyle = fg; g.fillText(t, x, y);
+}
+
+function drawPolyline2D(pts, col, width, dash, animOffset = 0, withArrow = false) {
+  if (!pts || pts.length < 2) return;
+  g.save();
+  g.strokeStyle = col; g.lineWidth = px(width);
+  if (dash) { g.setLineDash(dash.map(px)); g.lineDashOffset = -px(animOffset); }
+  g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.stroke(); g.setLineDash([]);
+  if (withArrow) {
+    const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
+    const a = Math.atan2(y2 - y1, x2 - x1), hd = px(9);
+    g.beginPath();
+    g.moveTo(x2, y2); g.lineTo(x2 - hd * Math.cos(a - 0.45), y2 - hd * Math.sin(a - 0.45));
+    g.moveTo(x2, y2); g.lineTo(x2 - hd * Math.cos(a + 0.45), y2 - hd * Math.sin(a + 0.45));
+    g.stroke();
+  }
+  g.restore();
+}
+
+/* ---------- 3D Extruded Primitives ---------- */
+function drawBox3D(x, y, w, h, z0, z1, topCol, sideColA, sideColB, strokeCol) {
+  const c = [
+    project3D(x, y, z0), project3D(x + w, y, z0), project3D(x + w, y + h, z0), project3D(x, y + h, z0),
+    project3D(x, y, z1), project3D(x + w, y, z1), project3D(x + w, y + h, z1), project3D(x, y + h, z1),
+  ];
+  const faces = [
+    {idx:[0,1,5,4], col:sideColA, d:(c[0][2]+c[1][2]+c[5][2]+c[4][2])/4},
+    {idx:[1,2,6,5], col:sideColB, d:(c[1][2]+c[2][2]+c[6][2]+c[5][2])/4},
+    {idx:[2,3,7,6], col:sideColA, d:(c[2][2]+c[3][2]+c[7][2]+c[6][2])/4},
+    {idx:[3,0,4,7], col:sideColB, d:(c[3][2]+c[0][2]+c[4][2]+c[7][2])/4},
+  ].sort((a, b) => a.d - b.d);
+
+  faces.slice(2).forEach(f => {
+    g.beginPath();
+    f.idx.forEach((vi, i) => i ? g.lineTo(c[vi][0], c[vi][1]) : g.moveTo(c[vi][0], c[vi][1]));
+    g.closePath();
+    g.fillStyle = f.col; g.fill();
+    if (strokeCol) { g.strokeStyle = strokeCol; g.lineWidth = px(0.85); g.stroke(); }
+  });
+  g.beginPath();
+  [4,5,6,7].forEach((vi, i) => i ? g.lineTo(c[vi][0], c[vi][1]) : g.moveTo(c[vi][0], c[vi][1]));
+  g.closePath();
+  g.fillStyle = topCol; g.fill();
+  if (strokeCol) { g.strokeStyle = strokeCol; g.lineWidth = px(1.0); g.stroke(); }
+}
+
+function drawLine3D(x1, y1, z1, x2, y2, z2, col, w) {
+  const a = project3D(x1, y1, z1), b = project3D(x2, y2, z2);
+  g.strokeStyle = col; g.lineWidth = px(w); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+}
+
+/* ---------- 3D Isometric Smart Factory Renderer ---------- */
+function draw3D(cur, nowSec) {
+  g.save();
+  g.setTransform(dpr * baseScale, 0, 0, dpr * baseScale, 0, 0);
+  const grad = g.createLinearGradient(0, 0, 0, MH);
+  grad.addColorStop(0, '#06090f');
+  grad.addColorStop(1, '#0d1523');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, MW, MH);
+
+  // Plant Floor Slab
+  const fc = [project3D(0,0,0), project3D(MW,0,0), project3D(MW,MH,0), project3D(0,MH,0)];
+  g.beginPath(); fc.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath();
+  g.fillStyle = '#0c1320'; g.fill();
+  g.strokeStyle = '#2c3d5e'; g.lineWidth = px(2); g.stroke();
+
+  // Floor Grid & Sector Floor Tints
+  g.strokeStyle = 'rgba(38,54,82,0.45)'; g.lineWidth = px(0.8);
+  g.beginPath();
+  for (let x = 150; x < MW; x += 150) { const a = project3D(x,0,0), b = project3D(x,MH,0); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); }
+  for (let y = 125; y < MH; y += 125) { const a = project3D(0,y,0), b = project3D(MW,y,0); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); }
+  g.stroke();
+
+  (WH.zones || []).forEach(z => {
+    const zc = [project3D(z.x,z.y,0.3), project3D(z.x+z.w,z.y,0.3), project3D(z.x+z.w,z.y+z.h,0.3), project3D(z.x,z.y+z.h,0.3)];
+    const isGold = z.id && z.id.startsWith('zone_a');
+    g.beginPath(); zc.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath();
+    g.fillStyle = isGold ? 'rgba(251,191,36,0.055)' : z.kind === 'assembly' ? 'rgba(45,212,191,0.045)' : z.kind === 'inbound' ? 'rgba(56,189,248,0.04)' : z.kind === 'outbound' ? 'rgba(45,212,191,0.045)' : 'rgba(148,163,184,0.02)';
+    g.fill();
+    g.strokeStyle = isGold ? 'rgba(251,191,36,0.32)' : 'rgba(148,163,184,0.14)'; g.lineWidth = px(0.95); g.stroke();
+    if (showStations) {
+      const lp = project3D(z.x + z.w/2, z.y + 18, 1);
+      drawLabel(z.label, lp[0], lp[1], 8.8, isGold ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.62)', 'center', 700);
+    }
+  });
+
+  // Express Dual-Lane Floor Striping along Central Superhighway (y=412 Eastbound, y=588 Westbound)
+  drawLine3D(145, 412, 0.5, 1295, 412, 0.5, 'rgba(56,189,248,0.22)', 1.5);
+  drawLine3D(145, 588, 0.5, 1295, 588, 0.5, 'rgba(45,212,191,0.22)', 1.5);
+  if (showStations) {
+    const ebP = project3D(910, 412, 1), wbP = project3D(910, 588, 1);
+    drawLabel('EASTBOUND PICK EXPRESS ▶', ebP[0], ebP[1], 8.5, 'rgba(56,189,248,0.55)', 'center', 700);
+    drawLabel('◀ WESTBOUND BACKHAUL EXPRESS', wbP[0], wbP[1], 8.5, 'rgba(45,212,191,0.55)', 'center', 700);
+  }
+
+  // Charging Hubs on Floor
+  (cur.bases || []).forEach(b => {
+    const off = !!b.disabled;
+    const pw = 200, ph = 80;
+    const hc = [project3D(b.x-pw/2,b.y-ph/2,0.6), project3D(b.x+pw/2,b.y-ph/2,0.6), project3D(b.x+pw/2,b.y+ph/2,0.6), project3D(b.x-pw/2,b.y+ph/2,0.6)];
+    g.beginPath(); hc.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath();
+    g.fillStyle = off ? 'rgba(248,113,113,0.13)' : 'rgba(45,212,191,0.08)'; g.fill();
+    g.strokeStyle = off ? C.red : 'rgba(45,212,191,0.5)'; g.lineWidth = px(1.3); g.stroke();
+    (b.bays || []).forEach(st => {
+      const p = project3D(st.x, st.y, 1);
+      g.fillStyle = off ? 'rgba(248,113,113,0.35)' : st.occupied ? C.teal : 'rgba(45,212,191,0.3)';
+      g.beginPath(); g.ellipse(p[0], p[1], 7 * cam.zoom, 4.5 * cam.zoom, 0, 0, Math.PI * 2); g.fill();
+    });
+    if (showStations) {
+      const hp = project3D(b.x, b.y - ph/2 - 12, 3);
+      drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||8})`, hp[0], hp[1], 9.5, off ? C.red : '#5eead4', 'center', 700);
+    }
+  });
+
+  const fac = (cur.runtime && cur.runtime.factory) || null;
+
+  // Routed A* Paths on Floor
+  if (showRoutes) {
+    cur.robots.forEach(r => {
+      if (!r.path || !r.path.length) return;
+      const [rx, ry] = interpPos(r);
+      const emph = r.id === sel;
+      const pts = [[rx, ry], ...r.path].map(p => project3D(p[0], p[1], 1.5));
+      g.strokeStyle = emph ? C.fg : r.carrying ? 'rgba(245,158,11,0.48)' : r.state === 'RETURNING' ? 'rgba(45,212,191,0.4)' : 'rgba(77,163,255,0.34)';
+      g.lineWidth = px(emph ? 2.6 : 1.2);
+      g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+    });
+  }
+
+  // Painter's Algorithm Depth-Sorted 3D Entities
+  const items = [];
+  const slotsByRack = new Map();
+  if (fac && fac.slots) {
+    fac.slots.forEach(sl => {
+      if (!slotsByRack.has(sl.rack)) slotsByRack.set(sl.rack, []);
+      slotsByRack.get(sl.rack).push(sl);
+    });
+  }
+
+  // 1. 12 ABC Velocity-Slotted 3-Tier Open-Frame Racks + Live 3D Inventory Totes!
+  (WH.racks || []).forEach(rk => {
+    const center = project3D(rk.x + rk.w/2, rk.y + rk.h/2, 26);
+    const isGold = rk.id && rk.id.startsWith('A');
+    const isZoneB = rk.id && rk.id.startsWith('B');
+    const uprightCol = isGold ? '#d97706' : isZoneB ? '#2563eb' : '#475e88';
+    const rimCol = isGold ? '#fbbf24' : isZoneB ? '#38bdf8' : '#526b96';
+    items.push({
+      depth: center[2],
+      draw: () => {
+        const tierZs = [5, 22, 39];
+        [rk.x + 2, rk.x + rk.w - 2].forEach(ux => {
+          [rk.y + 3, rk.y + rk.h/2, rk.y + rk.h - 3].forEach(uy => {
+            drawLine3D(ux, uy, 0, ux, uy, 52, uprightCol, 2.0);
+          });
+        });
+        const rSlots = slotsByRack.get(rk.id) || [];
+        tierZs.forEach((tz, ti) => {
+          const tierNum = ti + 1;
+          drawBox3D(rk.x, rk.y, rk.w, rk.h, tz - 2, tz, isGold ? 'rgba(48,38,18,0.88)' : 'rgba(26,40,64,0.88)', '#152033', '#1a2840', rimCol);
+          rSlots.filter(s => s.tier === tierNum && s.qty > 0).forEach(s => {
+            const pcol = PART_COL[s.part] || '#38bdf8';
+            const bw = 15, bh = 18, bz = tz + 9;
+            drawBox3D(s.sx - bw/2, s.sy - bh/2, bw, bh, tz, bz, pcol, '#1e293b', '#334155', '#f8fafc');
+          });
+        });
+        if (showStations) {
+          const topP = project3D(rk.x + rk.w/2, rk.y + rk.h/2, 58);
+          drawLabel(rk.label, topP[0], topP[1], 9.8, isGold ? '#fde68a' : '#e2e8f0', 'center', 700);
+        }
+      }
+    });
+  });
+
+  // 2. 4 Goods-to-Person Put-Walls & Pack Stations (P1..P4) + Eastbound Carrier Sortation Chutes
+  if (fac && fac.cells) {
+    fac.cells.forEach(c => {
+      const rx = c.x - c.w/2, ry = c.y - c.h/2;
+      const d = project3D(c.x, c.y, 24)[2];
+      items.push({
+        depth: d,
+        draw: () => {
+          // Pack station platform
+          drawBox3D(rx, ry, c.w, c.h, 0, 12, '#1b2b42', '#111c2b', '#162336', c.wip ? C.teal : '#3d547a');
+          // Lighted Multi-Cubby Put-Wall Rack along West induction face
+          drawBox3D(rx + 6, ry + 10, 18, c.h - 20, 12, 42, '#243b59', '#16263b', '#1d314c', '#38bdf8');
+          for (let cb = 0; cb < 3; cb++) {
+            const cyBox = ry + 18 + cb * 22;
+            drawBox3D(rx + 4, cyBox, 6, 16, 18, 34, c.wip && cb === (Math.floor(nowSec * 3) % 3) ? '#fbbf24' : '#38bdf8', '#0f172a', '#1e293b', '#bae6fd');
+          }
+          // Eastbound Outbound Parcel Roller Chute pointing toward Carrier Docks E1..E4!
+          drawBox3D(rx + c.w, c.y - 14, 34, 28, 4, 11, '#18263a', '#0f1826', '#142032', '#2dd4bf');
+          const rOff = (nowSec * 28) % 10;
+          for (let cxRoll = rx + c.w + 3 + rOff; cxRoll < rx + c.w + 32; cxRoll += 10) {
+            drawLine3D(cxRoll, c.y - 12, 11.4, cxRoll, c.y + 12, 11.4, 'rgba(45,212,191,0.5)', 1.2);
+          }
+          // Active Order Consolidation & Barcode Arch Scan
+          if (c.wip) {
+            const pulse = 18 + 4 * Math.sin(nowSec * 7 + c.stage);
+            drawBox3D(c.x - 10, c.y - 14, 30, 28, 12, 25, '#fbbf24', '#b45309', '#92400e', '#fef3c7');
+            drawLine3D(c.x + 5, c.y - 28, 38, c.x + 5, c.y, 24, '#2dd4bf', 2.2);
+            const gp = project3D(c.x + 5, c.y, 24);
+            g.fillStyle = 'rgba(45,212,191,0.32)';
+            g.beginPath(); g.arc(gp[0], gp[1], pulse * 0.34 * cam.zoom, 0, Math.PI * 2); g.fill();
+          }
+          // Inducted totes stacked on West apron
+          let bIdx = 0;
+          Object.entries(c.inputs || {}).forEach(([pt, cnt]) => {
+            for (let q = 0; q < cnt; q++) {
+              drawBox3D(rx - 15, c.y - 24 + bIdx * 18, 13, 14, 0 + q * 9, 8 + q * 9, PART_COL[pt] || C.blue, '#1e293b', '#334155', '#e2e8f0');
+            }
+            bIdx++;
+          });
+          // Sealed Outbound Carrier Cages staged on East chute apron ready for FORK dispatch!
+          for (let q = 0; q < Math.min(3, c.ready_out || 0); q++) {
+            drawBox3D(rx + c.w + 38, c.y - 24 + q * 23, 22, 19, 0, 17, '#2dd4bf', '#0f766e', '#115e59', '#ccfbf1');
+          }
+          const lp = project3D(c.x, c.y, 52);
+          drawLabel(`${c.label}${c.wip ? ' · PACK ' + Math.round(c.progress*100) + '%' : ''}`, lp[0], lp[1], 9.8, c.wip ? '#5eead4' : '#cbd5e1', 'center', 700);
+        }
+      });
+    });
+  }
+
+  // 3. Inbound Docks & Outbound Shipping Bays
+  (WH.stations || []).forEach(st => {
+    if (st.role === 'inbound') {
+      const d = project3D(42, st.y, 14)[2];
+      items.push({depth: d, draw: () => {
+        drawBox3D(14, st.y - 26, 48, 52, 0, 26, '#1a3654', '#102236', '#152c45', PART_COL[st.part] || '#38bdf8');
+        if (showStations) { const lp = project3D(38, st.y, 34); drawLabel(st.label, lp[0], lp[1], 9.5, '#7dd3fc', 'center'); }
+      }});
+    } else if (st.role === 'outbound') {
+      const d = project3D(1745, st.y, 14)[2];
+      items.push({depth: d, draw: () => {
+        drawBox3D(1725, st.y - 26, 52, 52, 0, 20, '#1f2d46', '#151e30', '#1a263c', '#2dd4bf');
+        if (showStations) { const lp = project3D(1751, st.y, 30); drawLabel(st.label, lp[0], lp[1], 9.5, '#5eead4', 'center'); }
+      }});
+    }
+  });
+
+  // 4. Hazard Blockades & Dropped Handoff Rescue Crates in 3D
+  (cur.tasks || []).forEach(t => {
+    if (!t.relocated || (t.status !== 'Pending' && t.status !== 'Assigned')) return;
+    const d = project3D(t.x, t.y, 12)[2];
+    items.push({depth: d, draw: () => {
+      const p0 = project3D(t.x, t.y, 1);
+      const pulse = (18 + 6 * Math.sin(nowSec * 6)) * cam.zoom;
+      g.strokeStyle = 'rgba(248,113,113,0.75)'; g.lineWidth = px(2);
+      g.beginPath(); g.ellipse(p0[0], p0[1], pulse, pulse * 0.55, 0, 0, Math.PI * 2); g.stroke();
+      drawBox3D(t.x - 8, t.y - 8, 16, 16, 0, 14, PART_COL[t.part] || '#fbbf24', '#7f1d1d', '#991b1b', '#fecaca');
+      const lp = project3D(t.x, t.y, 24);
+      drawLabel(`🆘 T${t.id} RESCUE`, lp[0], lp[1], 9.5, '#fca5a5', 'center', 700);
+    }});
+  });
+  (cur.blockades || WH.blockades || []).forEach(b => {
+    const d = project3D(b.x + b.w/2, b.y + b.h/2, 12)[2];
+    items.push({depth: d, draw: () => {
+      drawBox3D(b.x, b.y, b.w, b.h, 0, 20, 'rgba(245,158,11,0.7)', 'rgba(180,83,9,0.8)', 'rgba(217,119,6,0.8)', '#fde047');
+      const lp = project3D(b.x + b.w/2, b.y + b.h/2, 28);
+      drawLabel('⚠ ' + (b.label || 'SPILL'), lp[0], lp[1], 9.5, '#fef08a', 'center', 700);
+    }});
+  });
+
+  // 5. 30 Mobile Manipulators with Articulated 3D Robotic Arms + End-Effectors!
+  cur.robots.forEach(r => {
+    const [rx, ry] = interpPos(r);
+    const pBot = project3D(rx, ry, 0);
+    const pDeck = project3D(rx, ry, 11);
+    items.push({
+      depth: pBot[2],
+      draw: () => {
+        const col = stateCol(r.state);
+        const efCol = EF_COL[r.ef] || C.blue;
+        const radX = 12 * cam.zoom * 0.85, radY = radX * Math.max(0.38, Math.sin(cam.pitch));
+
+        if (r.state === 'CHARGING') {
+          const beamTop = project3D(rx, ry, 42);
+          const bg = g.createLinearGradient(pBot[0], pBot[1], beamTop[0], beamTop[1]);
+          bg.addColorStop(0, 'rgba(45,212,191,0.4)'); bg.addColorStop(1, 'rgba(45,212,191,0)');
+          g.fillStyle = bg;
+          g.beginPath();
+          g.moveTo(pBot[0]-radX, pBot[1]); g.lineTo(beamTop[0]-radX*0.5, beamTop[1]);
+          g.lineTo(beamTop[0]+radX*0.5, beamTop[1]); g.lineTo(pBot[0]+radX, pBot[1]);
+          g.closePath(); g.fill();
+        }
+
+        // AMR Base Chassis
+        g.fillStyle = r.state === 'IDLE' ? '#172133' : r.state === 'DEAD' ? '#3d131a' : '#1b2940';
+        g.strokeStyle = col; g.lineWidth = px(1.3);
+        g.beginPath();
+        g.ellipse(pBot[0], pBot[1], radX, radY, 0, 0, Math.PI);
+        g.lineTo(pDeck[0] - radX, pDeck[1]);
+        g.ellipse(pDeck[0], pDeck[1], radX, radY, 0, Math.PI, 0, true);
+        g.closePath(); g.fill(); g.stroke();
+
+        // Top Deck colored by End-Effector ring + state center
+        g.fillStyle = r.state === 'IDLE' ? '#223049' : r.state === 'DEAD' ? '#5c1d24' : col;
+        g.strokeStyle = efCol; g.lineWidth = px(2.0);
+        g.beginPath(); g.ellipse(pDeck[0], pDeck[1], radX, radY, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+
+        // Outer Battery SoC Halo
+        if (r.battery > 0 && r.state !== 'DEAD') {
+          g.strokeStyle = battCol(r.battery); g.lineWidth = px(2.5);
+          g.beginPath();
+          g.ellipse(pBot[0], pBot[1], radX * 1.32, radY * 1.32, 0, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * (r.battery / 100));
+          g.stroke();
+        }
+
+        // Cargo Crate on Deck when carrying
+        const pCol = PART_COL[r.part] || '#fde68a';
+        if (r.carrying && (r.arm_ext || 0) < 0.45) {
+          drawBox3D(rx - 7.5, ry - 7.5, 15, 15, 11, 23, pCol, '#1e293b', '#334155', '#f8fafc');
+        }
+
+        // Articulated 3D Robotic Manipulator Arm (Shoulder -> Elbow -> End-Effector Tip)
+        const ext = r.arm_ext || 0;
+        const ang = r.arm_angle || 0;
+        const tierZ = r.tier === 3 ? 40 : r.tier === 2 ? 24 : 11;
+        const reach = 5 + ext * 26;
+        const elbowX = rx + Math.cos(ang) * (reach * 0.45);
+        const elbowY = ry + Math.sin(ang) * (reach * 0.45);
+        const elbowZ = 21 + ext * (tierZ > 24 ? 14 : 6);
+        const tipX = rx + Math.cos(ang) * reach;
+        const tipY = ry + Math.sin(ang) * reach;
+        const tipZ = ext > 0.08 ? (14 + ext * (tierZ - 11)) : 16;
+
+        drawLine3D(rx, ry, 11, elbowX, elbowY, elbowZ, '#cbd5e1', 2.5);
+        drawLine3D(elbowX, elbowY, elbowZ, tipX, tipY, tipZ, efCol, 2.3);
+
+        // End-Effector "Hand" Geometry at Tip
+        const perpX = -Math.sin(ang) * 4.5, perpY = Math.cos(ang) * 4.5;
+        if (r.ef === 'fork') {
+          // 2-prong heavy fork tines
+          drawLine3D(tipX + perpX, tipY + perpY, tipZ, tipX + perpX + Math.cos(ang)*6, tipY + perpY + Math.sin(ang)*6, tipZ, '#fbbf24', 1.8);
+          drawLine3D(tipX - perpX, tipY - perpY, tipZ, tipX - perpX + Math.cos(ang)*6, tipY - perpY + Math.sin(ang)*6, tipZ, '#fbbf24', 1.8);
+        } else if (r.ef === 'gripper') {
+          // Parallel servo jaws
+          drawLine3D(tipX + perpX*0.8, tipY + perpY*0.8, tipZ, tipX + perpX*0.5 + Math.cos(ang)*5, tipY + perpY*0.5 + Math.sin(ang)*5, tipZ, '#38bdf8', 1.8);
+          drawLine3D(tipX - perpX*0.8, tipY - perpY*0.8, tipZ, tipX - perpX*0.5 + Math.cos(ang)*5, tipY - perpY*0.5 + Math.sin(ang)*5, tipZ, '#38bdf8', 1.8);
+        } else if (r.ef === 'vision' && r.state === 'WORKING' && r.kind === 'scan') {
+          // Laser vision scan fan!
+          const tScreen = project3D(tipX, tipY, tipZ);
+          const sA = project3D(tipX + Math.cos(ang-0.35)*26, tipY + Math.sin(ang-0.35)*26, tierZ);
+          const sB = project3D(tipX + Math.cos(ang+0.35)*26, tipY + Math.sin(ang+0.35)*26, tierZ);
+          g.fillStyle = 'rgba(192,132,252,0.32)';
+          g.beginPath(); g.moveTo(tScreen[0], tScreen[1]); g.lineTo(sA[0], sA[1]); g.lineTo(sB[0], sB[1]); g.closePath(); g.fill();
+        }
+
+        // Part held in extended robotic hand during pick/place!
+        if (ext >= 0.45 && r.kind !== 'scan') {
+          drawBox3D(tipX - 6, tipY - 6, 12, 12, tipZ - 3, tipZ + 7, pCol, '#1e293b', '#334155', '#fff');
+        }
+
+        if (r.id === sel) {
+          g.strokeStyle = C.fg; g.lineWidth = px(2.2);
+          g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.7, radY * 1.7, 0, 0, Math.PI * 2); g.stroke();
+          const lblP = project3D(rx, ry, 34);
+          drawLabel(`R${r.id} [${EF_SHORT[r.ef]||''}] · ${Math.round(r.battery)}%`, lblP[0], lblP[1], 11, C.fg, 'center', 700);
+        } else if (showStations) {
+          const lblP = project3D(rx, ry, 25);
+          drawLabel(`R${r.id}`, lblP[0], lblP[1], 9, C.mute, 'center');
+        }
+      }
+    });
+  });
+
+  items.sort((a, b) => a.depth - b.depth);
+  items.forEach(it => it.draw());
+  g.restore();
+}
+
+/* ---------- 2D Plant CAD Floorplan Renderer ---------- */
+function draw2D(cur, nowSec) {
+  g.save();
+  g.setTransform(dpr * baseScale, 0, 0, dpr * baseScale, 0, 0);
+  g.fillStyle = C.bg; g.fillRect(0, 0, MW, MH);
+
+  g.translate(MW / 2, MH / 2);
+  g.scale(cam.zoom, cam.zoom);
+  g.translate(-(MW / 2 + cam.panX), -(MH / 2 + cam.panY));
+
+  g.fillStyle = C.floor; g.fillRect(0, 0, MW, MH);
+  g.strokeStyle = C.grid; g.lineWidth = px(1);
+  g.beginPath();
+  for (let x = 100; x < MW; x += 100) { g.moveTo(x, 0); g.lineTo(x, MH); }
+  for (let y = 100; y < MH; y += 100) { g.moveTo(0, y); g.lineTo(MW, y); }
+  g.stroke();
+
+  if (showHeat) {
+    const cw = MW / HEAT_W, ch = MH / HEAT_H;
+    let maxH = 1;
+    for (let i = 0; i < heatGrid.length; i++) if (heatGrid[i] > maxH) maxH = heatGrid[i];
+    for (let gy = 0; gy < HEAT_H; gy++) {
+      for (let gx = 0; gx < HEAT_W; gx++) {
+        const v = heatGrid[gy * HEAT_W + gx] / maxH;
+        if (v < 0.03) continue;
+        const alpha = Math.min(0.55, v * 0.65);
+        g.fillStyle = v > 0.6 ? `rgba(248,113,113,${alpha})` : v > 0.25 ? `rgba(245,158,11,${alpha})` : `rgba(56,189,248,${alpha})`;
+        g.fillRect(gx * cw, gy * ch, cw + 1, ch + 1);
+      }
+    }
+  }
+
+  (WH.zones || []).forEach(z => {
+    const isGold = z.id && z.id.startsWith('zone_a');
+    g.fillStyle = isGold ? 'rgba(251,191,36,0.05)' : z.kind === 'assembly' ? 'rgba(45,212,191,0.04)' : 'rgba(148,163,184,0.02)';
+    g.fillRect(z.x, z.y, z.w, z.h);
+    g.strokeStyle = isGold ? 'rgba(251,191,36,0.32)' : 'rgba(148,163,184,0.15)'; g.lineWidth = px(1);
+    g.setLineDash([px(6), px(6)]); g.strokeRect(z.x, z.y, z.w, z.h); g.setLineDash([]);
+    if (showStations) drawLabel(z.label, z.x + 10, z.y + 14, 9.5, isGold ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.6)', 'left', 700);
+  });
+
+  const fac = (cur.runtime && cur.runtime.factory) || null;
+
+  // ABC-Slotted Racks + Live Inventory Totes in 2D
+  (WH.racks || []).forEach(rk => {
+    const isGold = rk.id && rk.id.startsWith('A');
+    const isZoneB = rk.id && rk.id.startsWith('B');
+    g.fillStyle = isGold ? '#231f14' : '#182336';
+    g.strokeStyle = isGold ? '#f59e0b' : isZoneB ? '#38bdf8' : '#475e88';
+    g.lineWidth = px(1.8);
+    g.fillRect(rk.x, rk.y, rk.w, rk.h); g.strokeRect(rk.x, rk.y, rk.w, rk.h);
+    if (showStations) drawLabel(rk.label, rk.x + rk.w/2, rk.y - 11, 9.8, isGold ? '#fde68a' : '#cbd5e1', 'center', 700);
+  });
+  if (fac && fac.slots) {
+    fac.slots.forEach(s => {
+      g.fillStyle = PART_COL[s.part] || C.blue;
+      g.fillRect(s.sx - 6, s.sy - 6, 12, 12);
+    });
+  }
+
+  // Goods-to-Person Put-Walls & Outbound Sortation Chutes in 2D
+  if (fac && fac.cells) {
+    fac.cells.forEach(c => {
+      const rx = c.x - c.w/2, ry = c.y - c.h/2;
+      g.fillStyle = '#18263b'; g.strokeStyle = c.wip ? C.teal : '#475e88'; g.lineWidth = px(2);
+      g.fillRect(rx, ry, c.w, c.h); g.strokeRect(rx, ry, c.w, c.h);
+      g.fillStyle = '#152236'; g.strokeStyle = '#2dd4bf'; g.lineWidth = px(1.2);
+      g.fillRect(rx + c.w, c.y - 13, 34, 26); g.strokeRect(rx + c.w, c.y - 13, 34, 26);
+      drawLabel(c.label, c.x, c.y - 12, 10.2, '#e2e8f0', 'center', 700);
+      drawLabel(c.wip ? `PACKING ${Math.round(c.progress*100)}%` : `PACKED: ${c.orders_packed || 0}`, c.x, c.y + 10, 9.5, c.wip ? C.teal : C.mute, 'center');
+    });
+  }
+
+  // Docks & Shipping
+  (WH.stations || []).forEach(st => {
+    if (st.role === 'inbound') {
+      g.fillStyle = '#132438'; g.strokeStyle = PART_COL[st.part] || C.cyan; g.lineWidth = px(1.5);
+      g.fillRect(14, st.y - 24, 48, 48); g.strokeRect(14, st.y - 24, 48, 48);
+      if (showStations) drawLabel(st.label, 38, st.y - 34, 9.5, '#7dd3fc', 'center');
+    } else if (st.role === 'outbound') {
+      g.fillStyle = '#19263c'; g.strokeStyle = C.teal; g.lineWidth = px(1.5);
+      g.fillRect(1725, st.y - 24, 50, 48); g.strokeRect(1725, st.y - 24, 50, 48);
+      if (showStations) drawLabel(st.label, 1750, st.y - 34, 9.5, '#5eead4', 'center');
+    }
+  });
+
+  // Blockades
+  (cur.blockades || WH.blockades || []).forEach(b => {
+    g.fillStyle = 'rgba(245,158,11,0.22)'; g.strokeStyle = C.amber; g.lineWidth = px(2);
+    g.fillRect(b.x, b.y, b.w, b.h); g.strokeRect(b.x, b.y, b.w, b.h);
+    drawLabel('⚠ ' + b.label, b.x + b.w/2, b.y + b.h/2, 10, '#fde68a', 'center', 700);
+  });
+
+  // Charging Hubs
+  (cur.bases || []).forEach(b => {
+    const off = !!b.disabled;
+    g.fillStyle = off ? 'rgba(248,113,113,0.08)' : 'rgba(45,212,191,0.06)';
+    g.strokeStyle = off ? C.red : 'rgba(45,212,191,0.4)'; g.lineWidth = px(1.4);
+    g.beginPath(); g.roundRect(b.x - 100, b.y - 40, 200, 80, 10); g.fill(); g.stroke();
+    (b.bays || []).forEach(st => {
+      g.strokeStyle = off ? 'rgba(248,113,113,0.35)' : 'rgba(45,212,191,0.4)';
+      g.strokeRect(st.x - 11, st.y - 11, 22, 22);
+    });
+    drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||8})`, b.x, b.y - 50, 10, off ? C.red : '#5eead4', 'center', 700);
+  });
+
+  // Trails & Routes
+  if (showTrails) {
+    cur.robots.forEach(r => {
+      const tr = trails.get(r.id);
+      if (!tr || tr.length < 2) return;
+      g.lineWidth = px(2);
+      for (let i = 1; i < tr.length; i++) {
+        g.strokeStyle = `rgba(77,163,255,${(i / tr.length) * 0.3})`;
+        g.beginPath(); g.moveTo(tr[i-1][0], tr[i-1][1]); g.lineTo(tr[i][0], tr[i][1]); g.stroke();
+      }
+    });
+  }
+  const dashFlow = (nowSec * 30) % 40;
+  if (showRoutes) {
+    cur.robots.forEach(r => {
+      if (!r.path || !r.path.length) return;
+      const [rx, ry] = interpPos(r);
+      const emph = r.id === sel;
+      drawPolyline2D([[rx, ry], ...r.path], emph ? C.fg : 'rgba(77,163,255,0.34)', emph ? 2.4 : 1.2, [6, 5], dashFlow, emph);
+    });
+  }
+
+  // Dropped Handoff Rescue Beacons in 2D
+  (cur.tasks || []).forEach(t => {
+    if (!t.relocated || (t.status !== 'Pending' && t.status !== 'Assigned')) return;
+    const pulse = 14 + 5 * Math.sin(nowSec * 6);
+    g.strokeStyle = C.red; g.lineWidth = px(2);
+    g.beginPath(); g.arc(t.x, t.y, pulse, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = PART_COL[t.part] || C.amber;
+    g.fillRect(t.x - 6, t.y - 6, 12, 12);
+    drawLabel(`🆘 T${t.id}`, t.x, t.y - 18, 10, '#fca5a5', 'center', 700);
+  });
+
+  // Robots + 2D Extending Robotic Arm!
+  cur.robots.forEach(r => {
+    const [x, y] = interpPos(r), col = stateCol(r.state), efCol = EF_COL[r.ef] || C.blue, R = 12;
+    if ((r.arm_ext || 0) > 0.05) {
+      const tx = x + Math.cos(r.arm_angle || 0) * (10 + r.arm_ext * 24);
+      const ty = y + Math.sin(r.arm_angle || 0) * (10 + r.arm_ext * 24);
+      g.strokeStyle = efCol; g.lineWidth = px(3);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
+    }
+    g.lineWidth = px(3); g.strokeStyle = 'rgba(213,222,236,0.15)';
+    g.beginPath(); g.arc(x, y, R + 4, 0, Math.PI * 2); g.stroke();
+    if (r.battery > 0 && r.state !== 'DEAD') {
+      g.strokeStyle = battCol(r.battery);
+      g.beginPath(); g.arc(x, y, R + 4, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * (r.battery / 100)); g.stroke();
+    }
+    g.fillStyle = r.state === 'IDLE' ? '#192334' : col;
+    g.strokeStyle = efCol; g.lineWidth = px(2);
+    g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); g.stroke();
+    if (r.carrying) {
+      g.fillStyle = PART_COL[r.part] || '#fde68a';
+      g.fillRect(x - 5.5, y - 5.5, 11, 11);
+    }
+    if (r.id === sel) {
+      g.strokeStyle = C.fg; g.lineWidth = px(2.2);
+      g.beginPath(); g.arc(x, y, R + 10, 0, Math.PI * 2); g.stroke();
+      drawLabel(`R${r.id} [${EF_SHORT[r.ef]||''}] · ${Math.round(r.battery)}%`, x, y - 28, 11.5, C.fg, 'center', 700);
+    } else if (showStations) {
+      drawLabel('R' + r.id, x + 15, y - 13, 10, C.mute);
+    }
+  });
+  g.restore();
+}
+
+function frame(tsMs) {
+  const cur = activeState();
+  if (followRobot && sel != null) {
+    const sr = cur.robots.find(r => r.id === sel);
+    if (sr) {
+      const [rx, ry] = interpPos(sr);
+      cam.panX += ((rx - MW / 2) - cam.panX) * 0.12;
+      cam.panY += ((ry - MH / 2) - cam.panY) * 0.12;
+    }
+  }
+  if (viewMode === '3d') draw3D(cur, tsMs / 1000);
+  else draw2D(cur, tsMs / 1000);
+  requestAnimationFrame(frame);
+}
 requestAnimationFrame(frame);
 
-/* ---------- legend drawn with the same glyphs as the map ---------- */
-function svgDot(fill, stroke, glyph, gc = '#0b0e14'){ return `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>${glyph ? `<text x="8" y="11.2" font-size="8" text-anchor="middle" fill="${gc}" font-weight="700">${glyph}</text>` : ''}</svg>`; }
-function svgArc(col, frac){ const a = -Math.PI / 2 + 2 * Math.PI * frac, x = 8 + 6.5 * Math.cos(a), y = 8 + 6.5 * Math.sin(a);
-  return `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="rgba(214,219,228,.18)" stroke-width="2.4"/><path d="M8 1.5 A6.5 6.5 0 ${frac > .5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}" fill="none" stroke="${col}" stroke-width="2.4"/></svg>`; }
-function svgShape(kind, filled){ const f = filled ? '#7d8799' : C.bg, s = filled ? '#7d8799' : C.neutral;
-  const p = {pick:'<circle cx="8" cy="8" r="5"/>', transport:'<path d="M8 2 L14 8 L8 14 L2 8Z"/>', scan:'<path d="M8 2 L14 13 L2 13Z"/>',
-    restock:'<path d="M6 2h4v4h4v4h-4v4H6v-4H2V6h4z"/>'}[kind];
-  return `<svg viewBox="0 0 16 16"><g fill="${f}" stroke="${s}" stroke-width="1.5">${p}</g></svg>`; }
-function legend(){ $('legend').innerHTML = `
- <div><b>Robot state</b><span>${svgDot('#1d2330', C.idle, '')} Idle</span><span>${svgDot(C.blue, C.blue, '▶')} Driving / working</span><span>${svgDot(C.blue, C.blue, '■')} Carrying load</span><span>${svgDot(C.teal, C.teal, '⚡')} Returning / charging</span><span>${svgDot('#5a1f23', C.red, '✕', C.red)} Dead</span></div>
- <div><b>Battery (ring)</b><span>${svgArc(C.neutral, .8)} ≥ ${LIM.low}% ok</span><span>${svgArc(C.amber, .3)} &lt; ${LIM.low}% goes to charge</span><span>${svgArc(C.red, .12)} &lt; ${LIM.reserve}% critical</span></div>
- <div><b>Task kind</b><span>${svgShape('pick')} Pick</span><span>${svgShape('transport')} Transport → □ drop-off</span><span>${svgShape('scan')} Inventory scan</span><span>${svgShape('restock')} Restock</span></div>
- <div><b>Task status &amp; routes</b><span>${svgShape('pick')} Waiting (outline)</span><span>${svgShape('pick', true)} Assigned / next (filled)</span><span><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="none" stroke="rgba(214,219,228,.6)" stroke-dasharray="2 2" stroke-width="1.3"/></svg> Relay leg, waiting</span><span><svg viewBox="0 0 16 16"><path d="M1 8h14" stroke="${C.fg}" stroke-dasharray="3 2" stroke-width="1.6"/></svg> To target</span><span><svg viewBox="0 0 16 16"><path d="M1 8h14" stroke="${C.teal}" stroke-dasharray="1 3" stroke-width="2"/></svg> Back to a charger</span></div>`; }
-
-/* ---------- map interaction ---------- */
-function mapPos(ev){ const r = cv.getBoundingClientRect(), k = W / r.width; return [(ev.clientX - r.left) * k, (ev.clientY - r.top) * k]; }
-function hit(ev){ const [x, y] = mapPos(ev); let best = null, bd = 20;
-  S.robots.forEach(r => { const [rx, ry] = pos(r), d = Math.hypot(rx - x, ry - y); if (d < bd){ bd = d; best = {robot:r}; } });
-  if (!best) S.tasks.forEach(t => { const d = Math.hypot(t.x - x, t.y - y); if (d < 12 && d < bd){ bd = d; best = {task:t}; } });
-  return best; }
-cv.addEventListener('click', ev => {
-  if (placing){ const [x, y] = mapPos(ev).map(Math.round);
-    if (placing === 'pickup'){ place = {x, y}; $('f-x').value = x; $('f-y').value = y;
-      if ($('f-kind').value === 'transport'){ placing = 'drop'; hint(); return; } }
-    else { place.dx = x; place.dy = y; $('f-dx').value = x; $('f-dy').value = y; }
-    placing = null; cv.classList.remove('placing'); $('place').classList.remove('on'); hint(); return; }
-  const h = hit(ev);
-  if (h && h.robot) selectRobot(h.robot.id);
-  else if (h && h.task) selectTask(h.task.id);
-  else { sel = null; selTask = null; render(); } });
-cv.addEventListener('mousemove', ev => { const h = placing ? null : hit(ev), t = $('tip');
-  hoverTask = h && h.task ? h.task : null;
-  if (!h){ t.style.display = 'none'; return; }
-  t.style.display = 'block'; t.style.left = ev.clientX + 14 + 'px'; t.style.top = ev.clientY + 14 + 'px';
-  if (h.robot){ const r = h.robot; t.innerHTML = `<b>Robot ${r.id}</b> · ${STATE_LABEL[r.state] || r.state}<br>Battery <span class="${battCls(r.battery)}">${r.battery.toFixed(0)}%</span> · ${r.workload} done` +
-      (r.task > 0 ? `<br>${KLABEL[r.kind] || 'Task'} T${r.task} · ${Math.round(r.progress * 100)}% · ~${r.eta.toFixed(0)} s left` : ''); }
-  else { const k = h.task; t.innerHTML = `<b>${KLABEL[k.kind]} T${k.id}</b> · ${k.status}<br>Priority ${k.priority} · work ${k.work_time}s, ${k.work_cost}% · est ${k.est}%` +
-      (k.dx != null ? `<br>(${k.x.toFixed(0)}, ${k.y.toFixed(0)}) → (${k.dx.toFixed(0)}, ${k.dy.toFixed(0)})` : ''); } });
-cv.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; hoverTask = null; });
-function selectRobot(id){ sel = sel === id ? null : id; const r = S.robots.find(x => x.id === sel); selTask = r && r.task > 0 ? r.task : null; render(); }
-function selectTask(id){ selTask = selTask === id ? null : id; const t = S.tasks.find(x => x.id === selTask); sel = t && t.robot > 0 ? t.robot : null; render(); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ sel = selTask = null; placing = null; place = {}; cv.classList.remove('placing'); $('place').classList.remove('on'); hint(); render(); } });
-
-/* ---------- controls ---------- */
-function toggle(btn, get, set){ $(btn).onclick = () => { set(!get()); $(btn).classList.toggle('on', get()); $(btn).setAttribute('aria-pressed', get()); }; }
-toggle('t-labels', () => showLabels, v => showLabels = v);
-toggle('t-routes', () => showRoutes, v => showRoutes = v);
-$('sort-att').onclick = () => { sortMode = 'att'; $('sort-att').classList.add('on'); $('sort-id').classList.remove('on'); render(); };
-$('sort-id').onclick = () => { sortMode = 'id'; $('sort-id').classList.add('on'); $('sort-att').classList.remove('on'); render(); };
-$('auto').onclick = () => post('/api/autogen', {enabled: !S.stats.auto_gen});
-document.querySelectorAll('#speed button').forEach(b => b.onclick = () => post('/api/speed', {speed: +b.dataset.s}));
-$('fb').onclick = () => { if (sel != null) post('/api/battery', {robot_id: sel, battery: +$('fb-val').value}); };
-document.querySelectorAll('#chips button').forEach(b => b.onclick = () => { b.classList.toggle('off'); $('log').classList.toggle('hide-' + b.dataset.k); });
-$('place').onclick = () => { placing = placing ? null : 'pickup'; place = {}; cv.classList.toggle('placing', !!placing); $('place').classList.toggle('on', !!placing); hint(); };
-function hint(){ const k = $('f-kind').value, ks = (S.kinds || []).find(x => x.name === k);
-  document.querySelectorAll('.drop').forEach(d => d.style.display = k === 'transport' ? '' : 'none');
-  $('f-hint').textContent = placing === 'pickup' ? 'Click the map to set the ' + (k === 'transport' ? 'pickup point.' : 'task location.')
-    : placing === 'drop' ? 'Now click the map to set the drop-off point.'
-    : ks ? `${ks.label}: ${ks.work_time}s of work, ${ks.energy[0]}–${ks.energy[1]}% battery for the work itself` + (ks.two_point ? '; travel while loaded costs more.' : '.') : ''; }
-$('f-kind').onchange = hint;
-$('addf').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-  const body = {kind: f.kind, x: +f.x, y: +f.y, priority: Math.max(1, Math.min(5, +f.priority || 1)), work_cost: f.work_cost ? +f.work_cost : 0};
-  if (f.kind === 'transport'){ body.dx = +f.dx; body.dy = +f.dy; }
-  const r = await post('/api/task', body); $('f-hint').textContent = r.ok ? `Added T${r.task_id}.` : `Not added: ${r.message || 'error'}`; place = {}; };
-
-/* ---------- tables: update rows in place (keeps hover and scroll) ---------- */
-function sync(tbody, items, key, html, cls){ const have = new Map([...tbody.children].map(tr => [tr.dataset.k, tr])), order = [];
-  items.forEach(it => { const k = String(key(it)); let tr = have.get(k); const h = html(it);
-    if (!tr){ tr = document.createElement('tr'); tr.dataset.k = k; } if (tr._h !== h){ tr.innerHTML = h; tr._h = h; }
-    tr.className = cls ? cls(it) : ''; have.delete(k); order.push(tr); });
-  have.forEach(tr => tr.remove());
-  order.forEach((tr, i) => { if (tbody.children[i] !== tr) tbody.insertBefore(tr, tbody.children[i] || null); }); }
-const bullet = b => `<span class="bb" title="${b.toFixed(0)}%"><i style="width:${Math.max(0, Math.min(100, b))}%;background:${battCol(b)}"></i><b style="left:${LIM.low}%"></b><b style="left:${LIM.resume}%"></b></span>`;
-const stDot = s => `<span class="dot" style="background:${s === 'IDLE' ? '#1d2330' : s === 'DEAD' ? '#5a1f23' : stateCol(s)};${s === 'IDLE' ? 'box-shadow:inset 0 0 0 2px ' + C.idle : ''};color:${s === 'DEAD' ? C.red : '#0b0e14'}">${GLYPH[s] || ''}</span>`;
-const att = r => r.state === 'DEAD' ? 0 : r.battery < LIM.reserve ? 1 : r.battery < LIM.low ? 2 : r.state === 'RETURNING' ? 3 : r.state === 'CHARGING' ? 4 : ACTIVE.has(r.state) ? 5 : 6;
-$('robots').onclick = e => { const tr = e.target.closest('tr'); if (tr) selectRobot(+tr.dataset.k); };
-$('tasks').onclick = e => { const tr = e.target.closest('tr'); if (tr) selectTask(+tr.dataset.k); };
-$('log').onclick = e => { const d = e.target.closest('div[data-r]'); if (d && +d.dataset.r > 0) selectRobot(+d.dataset.r); };
-
-function spark(svg, vals, col){ if (!svg || vals.length < 2){ if (svg) svg.innerHTML = ''; return; }
-  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1, n = vals.length;
-  const pts = vals.map((v, i) => `${(i / (n - 1) * 82 + 1).toFixed(1)},${(24 - (v - lo) / span * 22).toFixed(1)}`).join(' ');
-  svg.setAttribute('viewBox', '0 0 84 26'); svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/>`; }
-function kpi(id, v, c, alert){ const el = $(id); el.querySelector('.v').innerHTML = v; el.querySelector('.c').innerHTML = c; el.classList.toggle('alert', !!alert); }
-
-function render(){
-  const R = S.robots, T = S.tasks, st = S.stats || {}, hist = S.history || [];
-  // KPI tiles, each with context
-  const lost = R.filter(r => r.state === 'DEAD').length, charging = R.filter(r => r.state === 'CHARGING' || r.state === 'RETURNING').length,
-        busy = R.filter(r => ACTIVE.has(r.state)).length, low = R.filter(r => r.state !== 'DEAD' && r.battery < LIM.low).length;
-  const minB = R.length ? Math.min(...R.filter(r => r.state !== 'DEAD').map(r => r.battery)) : 0;
-  kpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`, `${busy} busy · ${charging} charging · ` + (lost ? `<span class="crit">${lost} lost</span>` : '0 lost'), lost > 0);
-  kpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}%`, `lowest ${isFinite(minB) ? minB.toFixed(0) : '–'}%` + (low ? ` · <span class="warn">${low} below ${LIM.low}%</span>` : ''));
-  const waiting = T.filter(t => t.status === 'Pending').length, infeas = T.filter(t => t.status === 'Infeasible').length,
-        queued = T.filter(t => t.status === 'Queued').length;
-  kpi('k-open', T.length, `${waiting} waiting · ${queued} next · ${T.length - waiting - infeas - queued} in progress` + (infeas ? ` · <span class="crit">${infeas} infeasible</span>` : ''));
-  let rate = '';
-  if (hist.length > 5){ const a = hist[Math.max(0, hist.length - 31)], b = hist[hist.length - 1], dt = b.t - a.t;
-    if (dt > 0) rate = `${((b.completed - a.completed) / dt * 60).toFixed(0)} per minute (wall clock)`; }
-  kpi('k-done', st.completed ?? 0, rate || 'collecting rate…');
-  const per100 = st.completed ? (st.handoffs / st.completed * 100) : 0;
-  kpi('k-hand', st.handoffs ?? 0, `${per100.toFixed(1)} per 100 jobs · ${st.relays ?? 0} planned relays`);
-  spark($('k-batt').querySelector('svg'), hist.map(h => h.battery), C.neutral);
-  spark($('k-open').querySelector('svg'), hist.map(h => h.open), C.mute);
-  const deltas = hist.slice(1).map((h, i) => h.completed - hist[i].completed); spark($('k-done').querySelector('svg'), deltas, C.blue);
-  // header controls
-  $('auto').classList.toggle('on', !!st.auto_gen); $('auto').textContent = st.auto_gen ? 'Auto tasks: on' : 'Auto tasks: off';
-  document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', +b.dataset.s === st.speed));
-  // robots table
-  const rows = R.slice().sort((a, b) => sortMode === 'att' ? (att(a) - att(b) || a.battery - b.battery || a.id - b.id) : a.id - b.id);
-  sync($('robots'), rows, r => r.id, r => `<td><span class="st">${stDot(r.state)}<b>R${r.id}</b></span></td>
-    <td>${STATE_LABEL[r.state] || r.state}</td><td class="num ${battCls(r.battery)}">${r.battery.toFixed(0)}%</td><td>${bullet(r.battery)}</td>
-    <td>${r.task > 0 ? `<span class="k-glyph">${KG[r.kind] || ''}</span> T${r.task}` + (r.next > 0 ? ` <span class="sub">→ T${r.next}</span>` : '') : '<span class="sub">–</span>'}</td>
-    <td>${r.task > 0 ? `<span class="pb"><i style="width:${(r.progress * 100).toFixed(0)}%"></i></span>` : ''}</td>
-    <td class="num">${r.task > 0 ? r.eta.toFixed(0) : ''}</td>
-    <td class="num">${r.drain_n ? r.drain_est.toFixed(2) : '<span class="sub">–</span>'} <span class="sub">(${r.drain.toFixed(2)})</span></td><td class="num">${r.workload}</td>`, r => r.id === sel ? 'sel' : '');
-  // tasks table: open work first (waiting, then in progress), highest priority first
-  const order = {Infeasible:0, Pending:1, Queued:2, Assigned:3, Blocked:4};
-  const tasks = T.slice().sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || b.priority - a.priority || a.id - b.id).slice(0, 40);
-  $('t-count').textContent = T.length > 40 ? `(${T.length}, first 40 shown)` : `(${T.length})`;
-  sync($('tasks'), tasks, t => t.id, t => `<td><b>T${t.id}</b></td><td><span class="k-glyph">${KG[t.kind] || ''}</span> ${KLABEL[t.kind] || t.kind}${t.legs > 1 ? ` <span class="sub" title="relay leg of job T${t.root}">leg ${t.leg}/${t.legs}</span>` : ''}</td>
-    <td class="sub">(${t.x.toFixed(0)}, ${t.y.toFixed(0)})${t.dx != null ? ` → (${t.dx.toFixed(0)}, ${t.dy.toFixed(0)})` : ''}${t.relocated ? ' <span class="warn" title="load set down part-way">↻</span>' : ''}</td>
-    <td class="${t.status === 'Infeasible' ? 'crit' : t.status === 'Pending' ? 'warn' : ''}">${t.status === 'Pending' ? 'Waiting' : t.status === 'Assigned' ? 'In progress' : t.status === 'Queued' ? 'Next for R' + t.robot : t.status === 'Blocked' ? 'Waits for leg ' + (t.leg - 1) : t.status}</td>
-    <td class="num">${t.priority}</td><td class="num">${t.work_time}</td><td class="num">${t.est.toFixed(1)}</td>
-    <td>${t.robot > 0 ? 'R' + t.robot : ''}</td><td class="num ${t.handoffs ? 'warn' : ''}">${t.handoffs || ''}</td>`, t => t.id === selTask ? 'sel' : '');
-  detail();
+/* ---------- Viewport Interaction ---------- */
+function hitTest(wx, wy, cur) {
+  let best = null, bd = 28;
+  cur.robots.forEach(r => {
+    const [rx, ry] = interpPos(r), d = Math.hypot(rx - wx, ry - wy);
+    if (d < bd) { bd = d; best = {robot: r}; }
+  });
+  if (!best) {
+    cur.tasks.forEach(t => {
+      const d = Math.hypot(t.x - wx, t.y - wy);
+      if (d < 22 && d < bd) { bd = d; best = {task: t}; }
+    });
+  }
+  if (!best) {
+    (cur.blockades || WH.blockades || []).forEach(b => {
+      if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) best = {blockade: b};
+    });
+  }
+  if (!best) {
+    (cur.bases || []).forEach(b => {
+      if (Math.abs(wx - b.x) < 105 && Math.abs(wy - (b.y - 48)) < 20) best = {hub: b};
+    });
+  }
+  return best;
 }
 
-/* The selected-robot panel always shows the same 11 one-line rows, so it never changes size:
-   values update, and a row with nothing to report shows a dash. */
-const DETAIL_ROWS = ['Robot', 'State', 'Battery', 'Position', 'Task', 'Route', 'Progress', 'Energy', 'Next', 'Drain', 'Completed'];
-const NONE = '<span class="none">–</span>';
-function detail(){ const r = S.robots.find(x => x.id === sel); $('fb').disabled = !r;
-  $('d-hint').textContent = r ? 'Esc to clear' : 'click a robot on the map or a row below';
-  const v = {};
-  if (r){
-    let near = Infinity, nb = null; S.bases.forEach(b => { const d = Math.hypot(b.x - r.x, b.y - r.y); if (d < near){ near = d; nb = b; } });
-    const t = S.tasks.find(x => x.id === r.task), q = S.tasks.find(x => x.id === r.next);
-    v.Robot = `<b>R${r.id}</b>`;
-    v.State = `<span class="st">${stDot(r.state)} ${STATE_LABEL[r.state] || r.state}</span>`;
-    v.Battery = `<b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> ${bullet(r.battery)} <span class="sub">ticks ${LIM.low}% / ${LIM.resume}%</span>`;
-    v.Position = `(${r.x.toFixed(0)}, ${r.y.toFixed(0)}) · Base ${nb ? nb.id + 1 : '–'}, ${near.toFixed(0)} units`;
-    if (t){
-      v.Task = `<span class="k-glyph">${KG[t.kind]}</span> ${KLABEL[t.kind]} T${t.id} · priority ${t.priority}`;
-      v.Route = `(${t.x.toFixed(0)}, ${t.y.toFixed(0)})${t.dx != null ? ` → (${t.dx.toFixed(0)}, ${t.dy.toFixed(0)})` : ''}${r.carrying ? ' · <b>carrying load</b>' : ''}`;
-      v.Progress = `<span class="pb"><i style="width:${(r.progress * 100).toFixed(0)}%"></i></span> ${(r.progress * 100).toFixed(0)}% · ~${r.eta.toFixed(0)} s left`;
-      v.Energy = `needs ${t.est.toFixed(1)}% incl. trip to a charger · work ${t.work_cost}% over ${t.work_time} s`;
+cv.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  cam.zoom = Math.max(0.55, Math.min(3.5, cam.zoom * (ev.deltaY < 0 ? 1.12 : 0.89)));
+}, {passive: false});
+
+cv.addEventListener('mousedown', ev => {
+  if (ev.button !== 0) return;
+  drag = {sx:ev.clientX, sy:ev.clientY, moved:false, panX:cam.panX, panY:cam.panY, yaw:cam.yaw, pitch:cam.pitch};
+});
+
+window.addEventListener('mousemove', ev => {
+  if (drag) {
+    const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved && toolMode === 'select') {
+      followRobot = false; $('t-follow').classList.remove('on');
+      if (viewMode === '3d') {
+        cam.yaw = drag.yaw + dx * 0.0065;
+        cam.pitch = Math.max(0.35, Math.min(1.25, drag.pitch + dy * 0.005));
+      } else {
+        cam.panX = Math.max(-700, Math.min(700, drag.panX - dx / (baseScale * cam.zoom)));
+        cam.panY = Math.max(-450, Math.min(450, drag.panY - dy / (baseScale * cam.zoom)));
+      }
     }
-    if (r.next > 0) v.Next = `<span class="k-glyph">${q ? KG[q.kind] : ''}</span> ${q ? KLABEL[q.kind] : ''} T${r.next} · starts after T${r.task}`;
-    v.Drain = `${r.drain_n ? `learned <b>${r.drain_est.toFixed(2)}×</b> (${r.drain_n} missions)` : 'learning… prior 1.15×'} · true ${r.drain.toFixed(2)}×`;
-    v.Completed = `${r.workload} tasks`;
+    return;
   }
-  const html = DETAIL_ROWS.map(k => `<span>${k}</span><div${k === 'Drain' ? ' title="True value shown for the demo only; the allocator never sees it."' : ''}>${v[k] || NONE}</div>`).join('');
-  if ($('detail')._h !== html){ $('detail').innerHTML = html; $('detail')._h = html; } }
+  if (ev.target !== cv) return;
+  const cur = activeState();
+  const [wx, wy] = eventToWorld(ev);
+  const h = toolMode === 'select' ? hitTest(wx, wy, cur) : null;
+  hoverObj = h;
+  const tip = $('tip');
+  if (!h) { tip.style.display = 'none'; return; }
+  tip.style.display = 'block';
+  tip.style.left = Math.min(window.innerWidth - 330, ev.clientX + 14) + 'px';
+  tip.style.top = Math.min(window.innerHeight - 120, ev.clientY + 14) + 'px';
+  if (h.robot) {
+    const r = h.robot;
+    tip.innerHTML = `<b>AMR R${r.id}</b> ${efBadge(r.ef)} &middot; ${STATE_LABEL[r.state] || r.state}<br>SoC <b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> &middot; ${r.workload} deliveries` +
+      (r.part ? `<br>Part: <b>${PART_NAME[r.part] || r.part}</b> (Tier ${r.tier || 1})` : '');
+  } else if (h.task) {
+    const k = h.task;
+    tip.innerHTML = `<b>Order T${k.id}</b> ${efBadge(k.ef)} &middot; ${k.status}<br>${esc((k.from_label||'') + (k.to_label ? ' → '+k.to_label : ''))}`;
+  } else if (h.blockade) {
+    tip.innerHTML = `<b>⚠ ${esc(h.blockade.label)}</b><br>Click to clear spill`;
+  } else if (h.hub) {
+    tip.innerHTML = `<b>Charging Hub ${h.hub.id + 1}</b><br>Click to toggle Hub power`;
+  }
+});
 
-/* ---------- event log: append new lines only ---------- */
-const seen = new Set();
-const SEV = {assigned:'●', deferred:'◐', handoff:'▲', infeasible:'✕', relay:'⇄'};
-function logEvents(evts){ const box = $('log'), fresh = [];
-  for (const e of evts){ const k = e.t + '|' + e.text; if (seen.has(k)) break; seen.add(k); fresh.push(e); }
-  for (let i = fresh.length - 1; i >= 0; i--){ const e = fresh[i], d = document.createElement('div');
-    d.className = e.kind; d.dataset.r = e.robot ?? -1;
+window.addEventListener('mouseup', ev => {
+  if (!drag) return;
+  const wasDrag = drag.moved;
+  drag = null;
+  if (wasDrag || ev.target !== cv) return;
+  const cur = activeState();
+  const [rawX, rawY] = eventToWorld(ev);
+  const wx = Math.max(25, Math.min(MW - 25, Math.round(rawX)));
+  const wy = Math.max(25, Math.min(MH - 25, Math.round(rawY)));
+
+  if (toolMode === 'place') {
+    if (placeStep === 'pickup') {
+      place = {x:wx, y:wy}; $('f-x').value = wx; $('f-y').value = wy;
+      if ($('f-kind').value === 'transport') { placeStep = 'drop'; updateHint(); return; }
+    } else {
+      place.dx = wx; place.dy = wy; $('f-dx').value = wx; $('f-dy').value = wy;
+    }
+    setToolMode('select'); return;
+  }
+  const h = hitTest(wx, wy, cur);
+  if (toolMode === 'blockade') {
+    if (h && h.blockade) post('/api/control', {op:'blockade_remove', id:h.blockade.id});
+    else post('/api/control', {op:'blockade_add', rect:{x:wx-45, y:wy-30, w:90, h:60, label:`Spill (${wx},${wy})`}});
+    return;
+  }
+  if (h && h.hub) post('/api/control', {op:'base', base_id:h.hub.id, disabled:!h.hub.disabled});
+  else if (h && h.blockade) post('/api/control', {op:'blockade_remove', id:h.blockade.id});
+  else if (h && h.robot) pinRobot(h.robot.id);
+  else if (h && h.task) pinTask(h.task.id);
+});
+cv.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; hoverObj = null; });
+
+/* ---------- Auto-Spotlight & Selection ---------- */
+function setSpotlight(on) {
+  autoSpotlight = on;
+  $('btn-spotlight').classList.toggle('on', on);
+  $('btn-spotlight').textContent = on ? 'Auto-Spotlight: ON' : 'Spotlight: Pinned';
+  $('d-hint').textContent = on ? 'auto-tracking active AMR' : 'Esc to resume auto';
+}
+$('btn-spotlight').onclick = () => setSpotlight(!autoSpotlight);
+
+function pinRobot(id) {
+  setSpotlight(false);
+  sel = id;
+  const r = activeState().robots.find(x => x.id === id);
+  selTask = r && r.task > 0 ? r.task : selTask;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'insp'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('on', p.id === 'pane-insp'));
+  fetchExplanation(selTask);
+  renderUI();
+}
+
+function pinTask(id) {
+  setSpotlight(false);
+  selTask = id;
+  const t = activeState().tasks.find(x => x.id === id);
+  if (t && t.robot > 0) sel = t.robot;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'insp'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('on', p.id === 'pane-insp'));
+  fetchExplanation(selTask);
+  renderUI();
+}
+
+function updateAutoSpotlight(cur) {
+  if (!autoSpotlight) return;
+  const R = cur.robots || [], T = cur.tasks || [];
+  const curR = R.find(r => r.id === sel);
+  if (!curR || (!ACTIVE.has(curR.state) && R.some(r => ACTIVE.has(r.state)))) {
+    const pick = R.find(r => r.state === 'WORKING') || R.find(r => r.state === 'CARRYING') || R.find(r => r.state === 'EXECUTING') || R[0];
+    if (pick) sel = pick.id;
+  }
+  const sr = R.find(r => r.id === sel);
+  const targetTask = (sr && sr.task > 0) ? sr.task : (T[0] ? T[0].id : null);
+  if (targetTask && targetTask !== selTask) {
+    selTask = targetTask;
+    fetchExplanation(selTask);
+  }
+}
+
+async function fetchExplanation(tid) {
+  if (!tid || tid <= 0) return;
+  explainTaskId = tid; lastExplainFetch = Date.now();
+  try {
+    const r = await fetch(`/api/explain?task_id=${tid}`, {cache:'no-store'}).then(x => x.json());
+    if (r.ok && r.explanation && explainTaskId === tid) {
+      explainData = r.explanation;
+      renderExplanation();
+    }
+  } catch (_) {}
+}
+
+/* ---------- Controls Wiring ---------- */
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
+  };
+});
+
+document.querySelectorAll('#view-mode button').forEach(b => {
+  b.onclick = () => {
+    viewMode = b.dataset.v;
+    document.querySelectorAll('#view-mode button').forEach(x => x.classList.toggle('on', x === b));
+    $('cam-hint').textContent = viewMode === '3d'
+      ? 'Drag horizontally to orbit 360° · Drag vertically to tilt · Scroll to zoom'
+      : 'Scroll to zoom · Drag to pan · Click robot/task/hub to inspect';
+  };
+});
+
+function setToolMode(m) {
+  toolMode = m; placeStep = 'pickup';
+  document.querySelectorAll('#tool-mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  cv.classList.toggle('crosshair', m !== 'select');
+  updateHint();
+}
+document.querySelectorAll('#tool-mode button').forEach(b => b.onclick = () => setToolMode(b.dataset.m));
+
+function bindToggle(id, get, set) { $(id).onclick = () => { set(!get()); $(id).classList.toggle('on', get()); }; }
+bindToggle('t-routes', () => showRoutes, v => showRoutes = v);
+bindToggle('t-trails', () => showTrails, v => showTrails = v);
+bindToggle('t-heat', () => showHeat, v => showHeat = v);
+bindToggle('t-stations', () => showStations, v => showStations = v);
+bindToggle('t-follow', () => followRobot, v => followRobot = v);
+$('t-reset-cam').onclick = () => { cam = {zoom:1.02, panX:0, panY:0, yaw:-0.50, pitch:0.74}; followRobot = false; $('t-follow').classList.remove('on'); };
+
+document.querySelectorAll('#speed button').forEach(b => b.onclick = () => post('/api/speed', {speed: +b.dataset.s}));
+$('auto').onclick = () => post('/api/autogen', {enabled: !(S.stats && S.stats.auto_gen)});
+document.querySelectorAll('[data-chaos]').forEach(b => b.onclick = () => post('/api/control', {op:'chaos', preset:b.dataset.chaos}));
+$('btn-reset').onclick = () => post('/api/control', {op:'chaos', preset:'reset'});
+$('btn-clr-blk').onclick = () => post('/api/control', {op:'blockades_clear'});
+
+$('sort-att').onclick = () => { sortMode = 'att'; $('sort-att').classList.add('on'); $('sort-id').classList.remove('on'); renderUI(); };
+$('sort-id').onclick = () => { sortMode = 'id'; $('sort-id').classList.add('on'); $('sort-att').classList.remove('on'); renderUI(); };
+$('fb').onclick = () => { if (sel != null) post('/api/battery', {robot_id: sel, battery: +$('fb-val').value}); };
+$('fb-top').onclick = () => { if (sel != null) post('/api/battery', {robot_id: sel, battery: 100}); };
+document.querySelectorAll('#chips button').forEach(b => b.onclick = () => { b.classList.toggle('off'); $('log').classList.toggle('hide-' + b.dataset.k); });
+
+$('dvr-range').oninput = e => {
+  const idx = +e.target.value;
+  if (idx >= dvrFrames.length - 1) { replayIdx = null; replayPlaying = false; }
+  else { replayIdx = idx; replayPlaying = false; }
+  renderUI();
+};
+$('dvr-play').onclick = () => {
+  if (replayIdx === null) { replayIdx = Math.max(0, dvrFrames.length - 2); replayPlaying = false; }
+  else replayPlaying = !replayPlaying;
+  renderUI();
+};
+$('dvr-live').onclick = () => { replayIdx = null; replayPlaying = false; renderUI(); };
+setInterval(() => {
+  if (replayIdx !== null && replayPlaying) {
+    replayIdx++;
+    if (replayIdx >= dvrFrames.length - 1) { replayIdx = null; replayPlaying = false; }
+    renderUI();
+  }
+}, 120);
+
+const POLICY_PRESETS = {
+  flagship: {patch:{battery_aware:1, risk_epsilon:0.01, learn_drain:1, queue_ahead:1, relay_split:1}, label:'Policy -> Smart Risk + Learning (EF-Matched)'},
+  risk_static: {patch:{battery_aware:1, risk_epsilon:0.01, learn_drain:0, queue_ahead:1, relay_split:1}, label:'Policy -> Smart Risk Gate (No Learning)'},
+  fixed20: {patch:{battery_aware:1, risk_epsilon:0.0, reserve:20, learn_drain:0, queue_ahead:1, relay_split:1}, label:'Policy -> Simple 20% Reserve Rule'},
+  unaware: {patch:{battery_aware:0, queue_ahead:0, relay_split:0}, label:'Policy -> Naive Greedy (Battery Gate OFF)'},
+};
+document.querySelectorAll('[data-pol]').forEach(b => {
+  b.onclick = () => { const p = POLICY_PRESETS[b.dataset.pol]; if (p) post('/api/control', {op:'config', patch:p.patch, label:p.label}); };
+});
+$('sl-eps').onchange = e => post('/api/control', {op:'config', patch:{risk_epsilon:+e.target.value, battery_aware:1}, label:`Safety risk limit ε -> ${(+e.target.value*100).toFixed(1)}%`});
+$('sl-eps').oninput = e => $('lbl-eps').textContent = `${(+e.target.value*100).toFixed(1)}%`;
+$('sl-rate').onchange = e => post('/api/control', {op:'config', auto_rate:+e.target.value, label:`Plant order pace -> ${(+e.target.value).toFixed(2)}/s`});
+$('sl-rate').oninput = e => $('lbl-rate').textContent = `${(+e.target.value).toFixed(2)} / sim-s`;
+$('sl-chg').onchange = e => post('/api/control', {op:'config', patch:{chargers_per_base:+e.target.value}, label:`Fast chargers -> ${e.target.value}/hub`});
+$('sl-chg').oninput = e => $('lbl-chg').textContent = `${e.target.value} stalls / hub`;
+$('sl-surp').onchange = e => post('/api/control', {op:'config', patch:{surprise_rate:+e.target.value}, label:`Mid-trip surprise anomaly rate -> ${Math.round(+e.target.value*100)}%`});
+$('sl-surp').oninput = e => $('lbl-surp').textContent = `${Math.round(+e.target.value*100)}%`;
+
+function wireSwitch(id, key, name) {
+  $(id).onclick = () => {
+    const curCfg = (S.runtime && S.runtime.cfg) || {};
+    const nxt = (curCfg[key] ?? 1) > 0 ? 0 : 1;
+    post('/api/control', {op:'config', patch:{[key]: nxt}, label:`${name}: ${nxt ? 'ON' : 'OFF'}`});
+  };
+}
+wireSwitch('sw-learn', 'learn_drain', 'Learn Motor Drain');
+wireSwitch('sw-queue', 'queue_ahead', 'Queue Next Job Early');
+wireSwitch('sw-relay', 'relay_split', 'Split Long Trips');
+wireSwitch('sw-cccv', 'cc_cv_charge', 'Slow >80% Charge');
+
+function updateHint() {
+  const k = $('f-kind').value || 'transport';
+  document.querySelectorAll('.drop').forEach(d => d.style.display = k === 'transport' ? '' : 'none');
+  $('f-hint').textContent = toolMode === 'place'
+    ? (placeStep === 'pickup' ? 'Click warehouse floor to set pickup rack/dock.' : 'Click warehouse floor to set destination put-wall/carrier dock.')
+    : toolMode === 'blockade'
+    ? 'Click any aisle to place a hazard spill barrier (click an existing barrier to remove it).'
+    : 'SKUs automatically match End-Effector hands: FORK (Bulk Pallets / Replen / Carrier Cages), GRIP (Express & Std Totes / Backhauls), VISN (Fragile & 3D LiDAR Audits).';
+}
+$('f-kind').onchange = updateHint;
+$('addf').onsubmit = async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const body = {kind:f.kind, part_type:f.part_type, shelf_tier:+f.shelf_tier, x:+f.x, y:+f.y, priority:+f.priority || 4};
+  if (f.kind === 'transport') { body.dx = +f.dx; body.dy = +f.dy; }
+  const r = await post('/api/task', body);
+  $('f-hint').textContent = r.ok ? `Dispatched WMS Task T${r.task_id} via ROS 2.` : `Error: ${r.message}`;
+  place = {};
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { setSpotlight(true); place = {}; setToolMode('select'); renderUI(); }
+});
+
+/* ---------- Charts & Inspector Renderers ---------- */
+function spark(svg, vals, col) {
+  if (!svg || vals.length < 2) return;
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1, n = vals.length;
+  const pts = vals.map((v, i) => `${(i / (n - 1) * 74 + 1).toFixed(1)},${(21 - (v - lo) / span * 19).toFixed(1)}`).join(' ');
+  svg.setAttribute('viewBox', '0 0 76 23');
+  svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/>`;
+}
+
+function renderBayesCurve(r) {
+  const svg = $('bayes-svg'), lbl = $('bayes-lbl');
+  if (!r) { svg.innerHTML = ''; lbl.textContent = '–'; return; }
+  const minX = 0.85, maxX = 1.50, Wv = 320, Hv = 60;
+  const xOf = v => ((v - minX) / (maxX - minX)) * (Wv - 24) + 12;
+  const gauss = (x, mu, sd) => Math.exp(-0.5 * Math.pow((x - mu) / Math.max(sd, 0.018), 2)) / Math.max(sd, 0.018);
+  const priorMu = 1.15, priorSd = 0.087;
+  const postMu = r.drain_n ? r.drain_est : priorMu;
+  const postSd = Math.max(0.018, r.drain_sd || priorSd);
+  const xs = Array.from({length: 75}, (_, i) => minX + (maxX - minX) * (i / 74));
+  const pVals = xs.map(x => gauss(x, priorMu, priorSd));
+  const qVals = xs.map(x => gauss(x, postMu, postSd));
+  const peak = Math.max(...pVals, ...qVals, 1);
+  const yOf = y => Hv - 12 - (y / peak) * (Hv - 18);
+  const priorPts = xs.map((x, i) => `${xOf(x).toFixed(1)},${yOf(pVals[i]).toFixed(1)}`).join(' ');
+  const postPts = xs.map((x, i) => `${xOf(x).toFixed(1)},${yOf(qVals[i]).toFixed(1)}`).join(' ');
+  const trueX = xOf(Math.max(minX, Math.min(maxX, r.drain)));
+  lbl.textContent = r.drain_n ? `learned ${postMu.toFixed(2)}× ±${postSd.toFixed(2)} (${r.drain_n} jobs)` : 'prior 1.15× (learning…)';
+  svg.innerHTML = `
+    <line x1="12" y1="${Hv - 12}" x2="${Wv - 12}" y2="${Hv - 12}" stroke="#263249"/>
+    ${[0.9, 1.0, 1.15, 1.3, 1.45].map(v => `<text x="${xOf(v).toFixed(1)}" y="${Hv - 2}" font-size="8.5" fill="#64748b" text-anchor="middle">${v}×</text>`).join('')}
+    <polyline points="${priorPts}" fill="none" stroke="#64748b" stroke-width="1.1" stroke-dasharray="3 3"/>
+    <polygon points="${xOf(minX)},${Hv - 12} ${postPts} ${xOf(maxX)},${Hv - 12}" fill="rgba(77,163,255,0.22)"/>
+    <polyline points="${postPts}" fill="none" stroke="#4da3ff" stroke-width="1.8"/>
+    <line x1="${trueX.toFixed(1)}" y1="4" x2="${trueX.toFixed(1)}" y2="${Hv - 12}" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="${trueX.toFixed(1)}" cy="6" r="3" fill="#f59e0b"/>
+  `;
+}
+
+function renderExplanation() {
+  const meta = $('exp-meta'), box = $('exp-list'), sub = $('exp-sub');
+  if (!explainData) {
+    sub.textContent = 'waiting for first order…';
+    meta.textContent = 'Auction breakdown loads automatically as orders are assigned.';
+    box.innerHTML = ''; return;
+  }
+  const ex = explainData;
+  sub.textContent = `Order T${ex.task_id} · ${ex.status}`;
+  const partStr = ex.part_type ? `${PART_NAME[ex.part_type] || ex.part_type} (Tier ${ex.shelf_tier || 1})` : (KLABEL[ex.kind] || ex.kind);
+  const efStr = ex.ef_required ? `Requires ${efBadge(ex.ef_required)}` : '';
+  meta.innerHTML = `<b>${esc(partStr)}</b> ${efStr} &middot; ${esc((ex.from_label||'') + (ex.to_label ? ' → '+ex.to_label : ''))}`;
+
+  const cands = ex.candidates || [];
+  const maxBid = Math.max(100, ...cands.filter(c => c.bid != null).map(c => c.bid));
+  const badge = c => {
+    const bh = (c.backhaul_bonus || 0) >= 15 ? ' 🔗' : '';
+    if (c.reason === 'winner') return `<span class="rtag win">WINNER${bh}</span>`;
+    if (c.reason === 'queued_winner') return `<span class="rtag win">BACKHAUL NEXT</span>`;
+    if (c.reason === 'eco_eligible') return `<span class="rtag ok">🌿 ECO ${c.bid.toFixed(0)}</span>`;
+    if (c.eligible) return `<span class="rtag ok">BID ${c.bid.toFixed(0)}${bh}</span>`;
+    if (c.reason === 'ef_mismatch') return `<span class="rtag ef">WRONG HAND</span>`;
+    if (c.reason === 'risk_gate' || c.reason === 'reserve_gate') return '<span class="rtag rej">LOW BATTERY</span>';
+    if (c.reason === 'retry_guard') return '<span class="rtag rej">RETRY GUARD</span>';
+    return `<span class="rtag wait">${c.reason === 'charging' ? 'CHARGING' : 'BUSY'}</span>`;
+  };
+
+  box.innerHTML = cands.slice(0, 14).map(c => {
+    const isWin = c.reason === 'winner' || c.reason === 'queued_winner';
+    const bhTxt = (c.backhaul_bonus || 0) >= 10 ? ` · <b style="color:var(--teal)">-${c.backhaul_bonus.toFixed(0)} backhaul</b>` : '';
+    const mid = (c.eligible && c.bid != null)
+      ? `<div><div class="bid-bar">
+          <i style="width:${(c.dist_cost/maxBid*100).toFixed(1)}%;background:#4da3ff"></i>
+          <i style="width:${(c.lead_cost/maxBid*100).toFixed(1)}%;background:#38bdf8"></i>
+          <i style="width:${(c.energy_cost/maxBid*100).toFixed(1)}%;background:#2dd4bf"></i>
+          <i style="width:${(c.workload_cost/maxBid*100).toFixed(1)}%;background:#c084fc"></i>
+        </div><div class="sub" style="font-size:10px;margin-top:1px">SoC ${c.battery}% · needs ${c.planned_need}%${bhTxt}</div></div>`
+      : `<div class="sub" style="font-size:10.5px">${c.reason === 'ef_mismatch' ? `Has ${EF_SHORT[c.ef_type]||'ANY'}, needs ${EF_SHORT[ex.ef_required]}` : `SoC ${c.battery}% · ${c.state}`}</div>`;
+    return `<div class="bid-row ${isWin ? 'win' : ''}" data-r="${c.robot_id}">
+      <span><b>R${c.robot_id}</b> ${efBadge(c.ef_type)}</span>${mid}${badge(c)}
+    </div>`;
+  }).join('');
+}
+$('exp-list').onclick = e => { const r = e.target.closest('[data-r]'); if (r) pinRobot(+r.dataset.r); };
+
+function renderPipeline(fac) {
+  const el = $('pipeline');
+  if (!fac || !fac.cells || !fac.cells.length) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  const cellsHtml = fac.cells.map(c => {
+    const entries = Object.entries(c.inputs || {});
+    const starved = entries.some(([, v]) => v === 0);
+    const bufs = entries.map(([pt, v]) => `<span class="buf-tag ${v === 0 ? 'zero' : ''}">${PART_NAME[pt] || pt}: <b>${v}</b>${c.in_flight && c.in_flight[pt] ? ` (+${c.in_flight[pt]} inbound)` : ''}</span>`).join('');
+    const cageBadge = c.ready_out ? `<span class="buf-tag" style="border-color:rgba(45,212,191,0.5);color:#5eead4">Cages: <b>${c.ready_out}</b></span>` : '';
+    return `<div class="cell-pill ${starved ? 'starved' : ''}">
+      <div class="top"><b>${esc(c.label)}</b><span class="${c.wip ? 'good' : 'sub'}">${c.wip ? 'Packing ' + Math.round(c.progress * 100) + '%' : (starved ? 'Awaiting tote' : 'Ready')} &middot; ${c.orders_packed || 0} pkd</span></div>
+      <div class="cell-prog"><i style="width:${c.wip ? Math.round(c.progress * 100) : 0}%"></i></div>
+      <div class="bufs">${bufs}${cageBadge}</div>
+    </div>`;
+  }).join('');
+  const zf = fac.zone_fill || {A:85, B:85, C:85};
+  const goldPct = fac.golden_hit_pct ?? 62;
+  const loadUtil = fac.loaded_util_pct ?? 68;
+  el.innerHTML = cellsHtml + `
+    <div class="rover-out">
+      <div class="sub" style="font-size:10px;text-transform:uppercase;letter-spacing:.06em">ABC Slotting &amp; Pack Efficiency</div>
+      <div style="font-size:17px;font-weight:800;color:var(--teal)">${fac.units_assembled || 0} Packed &middot; <span style="color:#fbbf24">${goldPct}% Zone-A</span></div>
+      <div class="sub">${fac.units_shipped || 0} cages shipped &middot; Fill A:${zf.A}% B:${zf.B}% C:${zf.C}% &middot; ${loadUtil}% loaded</div>
+    </div>`;
+}
+
+function renderAnalytics(hist, ledger) {
+  if (hist && hist.length >= 2) {
+    const Wv = 340, Hv = 110, pad = 8, n = hist.length;
+    const xAt = i => pad + (i / (n - 1)) * (Wv - 2 * pad);
+    const tot = Math.max(1, (S.robots || []).length || 30);
+    const layers = [
+      {key:'working', col:'rgba(77,163,255,0.65)'},
+      {key:'carrying', col:'rgba(245,158,11,0.68)'},
+      {key:'charging', col:'rgba(45,212,191,0.58)'},
+      {key:'idle', col:'rgba(125,140,163,0.32)'},
+    ];
+    const base = new Array(n).fill(0);
+    let polys = '';
+    layers.forEach(L => {
+      const top = hist.map((h, i) => base[i] + (h[L.key] || 0));
+      const ptsTop = top.map((v, i) => `${xAt(i).toFixed(1)},${(Hv - pad - (v / tot) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
+      const ptsBot = base.map((v, i) => `${xAt(n - 1 - i).toFixed(1)},${(Hv - pad - (base[n - 1 - i] / tot) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
+      polys += `<polygon points="${ptsTop} ${ptsBot}" fill="${L.col}"/>`;
+      for (let i = 0; i < n; i++) base[i] = top[i];
+    });
+    $('ch-states').innerHTML = polys;
+    const maxOpen = Math.max(12, ...hist.map(h => h.open || 0));
+    const socPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.battery || 0) / 100) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
+    const opnPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.open || 0) / maxOpen) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
+    $('ch-perf').innerHTML = `<polyline points="${opnPts}" fill="none" stroke="#f59e0b" stroke-width="1.6"/><polyline points="${socPts}" fill="none" stroke="#2dd4bf" stroke-width="2"/>`;
+  }
+  const w = ledger.work || 0, c = ledger.carry || 0, d = ledger.drive || 0, sum = w + c + d || 1;
+  $('ledger-bar').innerHTML = `<i style="width:${(w/sum*100).toFixed(1)}%;background:var(--blue)"></i><i style="width:${(c/sum*100).toFixed(1)}%;background:var(--amber)"></i><i style="width:${(d/sum*100).toFixed(1)}%;background:var(--teal)"></i>`;
+  $('ledger-txt').innerHTML = `<span><b style="color:var(--blue)">Arm Lift/Work:</b> ${w.toFixed(0)}%</span><span><b style="color:var(--amber)">Loaded Carry:</b> ${c.toFixed(0)}%</span><span><b style="color:var(--teal)">Empty Travel:</b> ${d.toFixed(0)}%</span>`;
+}
+
+/* ---------- UI Sync ---------- */
+function syncRows(tbody, items, key, htmlFn, clsFn) {
+  const have = new Map([...tbody.children].map(tr => [tr.dataset.k, tr])), order = [];
+  items.forEach(it => {
+    const k = String(key(it)); let tr = have.get(k); const h = htmlFn(it);
+    if (!tr) { tr = document.createElement('tr'); tr.dataset.k = k; }
+    if (tr._h !== h) { tr.innerHTML = h; tr._h = h; }
+    tr.className = clsFn ? clsFn(it) : '';
+    have.delete(k); order.push(tr);
+  });
+  have.forEach(tr => tr.remove());
+  order.forEach((tr, i) => { if (tbody.children[i] !== tr) tbody.insertBefore(tr, tbody.children[i] || null); });
+}
+
+const bullet = b => `<span class="bb"><i style="width:${Math.max(0, Math.min(100, b))}%;background:${battCol(b)}"></i></span>`;
+const stDot = s => `<span class="dot" style="background:${s === 'IDLE' ? '#192334' : stateCol(s)};${s === 'IDLE' ? 'box-shadow:inset 0 0 0 1.6px ' + C.idle : ''};color:${s === 'DEAD' ? C.red : '#080c14'}">${GLYPH[s] || ''}</span>`;
+const attRank = r => r.state === 'DEAD' ? 0 : r.battery < LIM.reserve ? 1 : r.battery < LIM.low ? 2 : r.state === 'WORKING' ? 3 : r.state === 'CARRYING' ? 4 : r.state === 'EXECUTING' ? 5 : r.state === 'RETURNING' ? 6 : 7;
+
+$('robots').onclick = e => { const tr = e.target.closest('tr'); if (tr) pinRobot(+tr.dataset.k); };
+$('tasks').onclick = e => { const tr = e.target.closest('tr'); if (tr) pinTask(+tr.dataset.k); };
+$('log').onclick = e => {
+  const d = e.target.closest('div[data-r]');
+  if (!d) return;
+  if (+d.dataset.t > 0) pinTask(+d.dataset.t);
+  else if (+d.dataset.r > 0) pinRobot(+d.dataset.r);
+};
+
+function setKpi(id, v, c, alert) {
+  const el = $(id); el.querySelector('.v').innerHTML = v; el.querySelector('.c').innerHTML = c; el.classList.toggle('alert', !!alert);
+}
+
+const DETAIL_KEYS = ['Robot', 'Hand (EF)', 'State', 'Battery', 'Order', 'Payload', 'Route', 'Arm & ETA'];
+
+function renderUI() {
+  const cur = activeState();
+  updateAutoSpotlight(cur);
+  const R = cur.robots || [], T = cur.tasks || [], B = cur.bases || [], st = cur.stats || {}, hist = S.history || [];
+  const rt = cur.runtime || S.runtime || {}, cfg = rt.cfg || {}, fac = rt.factory || null;
+
+  renderPipeline(fac);
+
+  const polTxt = cfg.battery_aware === 0 ? 'Naive Greedy (Unsafe)'
+               : cfg.risk_epsilon === 0 ? `Fixed ${cfg.reserve ?? 20}% Reserve`
+               : `Risk Gate ε=${((cfg.risk_epsilon ?? 0.01)*100).toFixed(1)}% · EF-Matched`;
+  $('pol-badge').textContent = polTxt;
+
+  const blkCount = (cur.blockades || WH.blockades || []).length;
+  $('hud-blk').innerHTML = `<b>${blkCount}</b> Blockade${blkCount === 1 ? '' : 's'}`;
+
+  const lost = R.filter(r => r.state === 'DEAD').length,
+        charging = R.filter(r => r.state === 'CHARGING' || r.state === 'RETURNING').length,
+        busy = R.filter(r => ACTIVE.has(r.state)).length,
+        low = R.filter(r => r.state !== 'DEAD' && r.battery < LIM.low).length;
+  const minB = R.length ? Math.min(...R.filter(r => r.state !== 'DEAD').map(r => r.battery)) : 0;
+
+  setKpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`,
+    `${busy} working &middot; ${charging} chg &middot; ` + (lost ? `<span class="crit">${lost} dead</span>` : '0 dead'), lost > 0);
+  setKpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}%`,
+    `min ${isFinite(minB) ? minB.toFixed(0) : '–'}%` + (low ? ` &middot; <span class="warn">${low} &lt;${LIM.low}%</span>` : ''));
+
+  const waiting = T.filter(t => t.status === 'Pending').length, queued = T.filter(t => t.status === 'Queued').length;
+  const bhCount = fac ? (fac.backhaul_count || 0) : 0;
+  setKpi('k-open', T.length, `${waiting} waiting &middot; ${queued} chained &middot; ${Math.max(0, T.length - waiting - queued)} active`);
+  setKpi('k-done', st.completed ?? 0, `${st.assembled ?? 0} orders packed &middot; ${st.shipped ?? 0} cages shipped`);
+  setKpi('k-hand', `${bhCount}&#128279; <span class="sub">&middot; ${st.handoffs ?? 0}&#127384; / ${st.relays ?? 0}⇄</span>`, `dual-command backhauls &amp; safe rescues`);
+
+  const chgNow = B.reduce((s, b) => s + (b.charging_count || 0), 0);
+  const chgCap = B.reduce((s, b) => s + (b.disabled ? 0 : (b.active_chargers || 8)), 0);
+  setKpi('k-hubs', `${chgNow}<span class="sub"> / ${chgCap}</span>`,
+    B.map(b => `<span class="${b.disabled ? 'crit' : 'good'}">H${b.id+1}:${b.disabled ? 'OFF' : (b.charging_count||0)}</span>`).join(' · '),
+    B.some(b => b.disabled));
+
+  spark($('k-batt').querySelector('svg'), hist.map(h => h.battery), C.teal);
+  spark($('k-open').querySelector('svg'), hist.map(h => h.open), C.amber);
+  spark($('k-done').querySelector('svg'), hist.slice(1).map((h, i) => Math.max(0, h.completed - hist[i].completed)), C.blue);
+
+  $('auto').classList.toggle('on', !!st.auto_gen);
+  $('auto').textContent = st.auto_gen ? 'Auto WMS Wave: ON' : 'Auto WMS Wave: OFF';
+  document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.s - (st.speed || 1)) < 0.05));
+
+  if (cfg.learn_drain !== undefined) {
+    const setSw = (id, on) => { $(id).classList.toggle('on', on); $(id).querySelector('b').textContent = on ? 'ON' : 'OFF'; };
+    setSw('sw-learn', cfg.learn_drain > 0);
+    setSw('sw-queue', cfg.queue_ahead > 0);
+    setSw('sw-relay', cfg.relay_split > 0);
+    setSw('sw-cccv', cfg.cc_cv_charge > 0);
+    document.querySelectorAll('[data-pol]').forEach(b => {
+      const k = b.dataset.pol;
+      const m = (k === 'unaware' && cfg.battery_aware <= 0)
+             || (k === 'fixed20' && cfg.battery_aware > 0 && cfg.risk_epsilon === 0)
+             || (k === 'risk_static' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && cfg.learn_drain <= 0)
+             || (k === 'flagship' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && cfg.learn_drain > 0);
+      b.classList.toggle('on', m);
+    });
+  }
+
+  $('hub-grid').innerHTML = B.map(b => `
+    <div class="hub-card ${b.disabled ? 'off' : ''}">
+      <div style="display:flex;justify-content:space-between"><b>Hub ${b.id+1}</b><span class="${b.disabled ? 'crit' : 'good'}">${b.disabled ? 'OFFLINE' : 'ONLINE'}</span></div>
+      <div class="sub">${b.charging_count||0} charging &middot; ${b.returning_count||0} inbound</div>
+      <button data-hub="${b.id}" data-dis="${b.disabled ? 0 : 1}" style="padding:3px 6px;font-size:11px">${b.disabled ? 'Turn Power ON' : 'Cut Power'}</button>
+    </div>
+  `).join('');
+  $('hub-grid').querySelectorAll('[data-hub]').forEach(btn => {
+    btn.onclick = () => post('/api/control', {op:'base', base_id:+btn.dataset.hub, disabled:!!(+btn.dataset.dis)});
+  });
+
+  // DVR
+  const rng = $('dvr-range');
+  rng.max = Math.max(0, dvrFrames.length - 1);
+  if (replayIdx === null) {
+    rng.value = rng.max; $('dvr-label').innerHTML = '<span style="color:var(--teal)">&#9679; LIVE</span>';
+    $('dvr-live').disabled = true; $('dvr-play').innerHTML = '&#10074;&#10074;';
+  } else {
+    rng.value = replayIdx;
+    const age = dvrFrames.length ? ((dvrFrames[dvrFrames.length - 1].wallTs - dvrFrames[replayIdx].wallTs) / 1000).toFixed(1) : '0.0';
+    $('dvr-label').innerHTML = `<span class="warn">-${age}s</span>`;
+    $('dvr-live').disabled = false; $('dvr-play').innerHTML = replayPlaying ? '&#10074;&#10074;' : '&#9654;';
+  }
+
+  // Fleet Table
+  const rows = R.slice().sort((a, b) => sortMode === 'att' ? (attRank(a) - attRank(b) || a.battery - b.battery || a.id - b.id) : a.id - b.id);
+  syncRows($('robots'), rows, r => r.id, r => `
+    <td><span class="st">${stDot(r.state)}<b>R${r.id}</b></span></td>
+    <td>${efBadge(r.ef)}</td>
+    <td>${stratBadge(r.strategy)}</td>
+    <td class="num ${battCls(r.battery)}">${r.battery.toFixed(0)}%</td>
+    <td>${bullet(r.battery)}</td>
+    <td>${r.task > 0 ? `T${r.task}${r.next > 0 ? ` <span class="sub">→T${r.next}</span>` : ''}` : '<span class="sub">–</span>'}</td>
+    <td class="num">${r.task > 0 ? r.eta.toFixed(0) + 's' : ''}</td>
+    <td class="num">${r.workload}</td>
+  `, r => r.id === sel ? 'sel' : '');
+
+  // Orders Table
+  const orderRank = {Infeasible:0, Pending:1, Queued:2, Assigned:3, Blocked:4};
+  const tasks = T.slice().sort((a, b) => (orderRank[a.status] ?? 3) - (orderRank[b.status] ?? 3) || b.priority - a.priority || a.id - b.id).slice(0, 60);
+  $('t-count').textContent = `(${T.length})`;
+  syncRows($('tasks'), tasks, t => t.id, t => {
+    const pName = PART_NAME[t.part] || KLABEL[t.kind] || t.kind;
+    const src = t.from_label || `(${t.x.toFixed(0)},${t.y.toFixed(0)})`;
+    const dst = t.dx != null ? ` → ${t.to_label || `(${t.dx.toFixed(0)},${t.dy.toFixed(0)})`}` : '';
+    return `
+      <td><b>T${t.id}</b></td>
+      <td>${efBadge(t.ef)} ${esc(pName)}</td>
+      <td class="sub">${esc(src + dst)}</td>
+      <td class="${t.status === 'Infeasible' ? 'crit' : t.status === 'Pending' ? 'warn' : ''}">${t.status === 'Assigned' ? 'Active' : t.status === 'Queued' ? 'Next R'+t.robot : t.status}</td>
+      <td class="num">${t.priority}</td>
+      <td class="num">${t.work_time}s</td>
+      <td class="num">${t.est.toFixed(1)}%</td>
+      <td>${t.robot > 0 ? 'R' + t.robot : '–'}</td>
+    `;
+  }, t => t.id === selTask ? 'sel' : '');
+
+  // Inspector Detail + Self-Awareness Monologue + PoNR Survival Bar
+  const sr = R.find(x => x.id === sel);
+  const v = {};
+  if (sr) {
+    const t = T.find(x => x.id === sr.task);
+    const efName = sr.ef === 'fork' ? 'Heavy Fork Mast'
+                 : sr.ef === 'gripper' ? 'Parallel Servo Gripper'
+                 : sr.ef === 'vision' ? 'Vacuum + 3D Vision Arm' : 'Universal';
+    $('thought-box').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:2px"><b>R${sr.id} Self-Awareness Log</b>${stratBadge(sr.strategy)}</div><div>${esc(sr.thought || 'Monitoring fleet auction…')}</div>`;
+    const retNeed = Math.min(95, Math.max(5, sr.ret_res || 10));
+    $('ponr-soc').style.width = `${Math.max(0, Math.min(100, sr.battery))}%`;
+    $('ponr-soc').style.background = sr.battery <= retNeed + 4 ? C.red : sr.strategy === 'ECO_CONSERVE' ? C.green : battCol(sr.battery);
+    $('ponr-min').style.width = `${retNeed}%`;
+    $('ponr-lbl').innerHTML = `SoC <b>${sr.battery.toFixed(1)}%</b> &middot; Must keep &ge;<b style="color:var(--red)">${retNeed.toFixed(1)}%</b> to reach charger`;
+
+    v.Robot = `<b>AMR R${sr.id}</b> &middot; ${sr.workload} done${sr.handoffs_self ? ` &middot; <span class="warn">${sr.handoffs_self} safe handoffs</span>` : ''}`;
+    v['Hand (EF)'] = `${efBadge(sr.ef)} <span class="sub">${efName}</span>`;
+    v.State = `<span class="st">${stDot(sr.state)} ${STATE_LABEL[sr.state] || sr.state}</span>`;
+    v.Battery = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b> ${bullet(sr.battery)}`;
+    if (t) {
+      v.Order = `<b>T${t.id}</b> (Prio ${t.priority}) ${sr.next > 0 ? `&middot; Next: T${sr.next}` : ''}`;
+      v.Payload = `${PART_NAME[t.part] || KLABEL[t.kind]} &middot; Tier ${t.tier || 1}`;
+      v.Route = esc((t.from_label || 'Pickup') + (t.to_label ? ` → ${t.to_label}` : ''));
+      v['Arm & ETA'] = `Arm ${Math.round((sr.arm_ext || 0) * 100)}% &middot; ~${sr.eta.toFixed(0)}s left (est ${t.est.toFixed(1)}%)`;
+    } else {
+      v.Order = '<span class="sub">Idle / Ready for WMS wave dispatch</span>';
+    }
+  }
+  const dHtml = DETAIL_KEYS.map(k => `<span>${k}</span><div>${v[k] || '<span style="color:var(--faint)">–</span>'}</div>`).join('');
+  if ($('detail')._h !== dHtml) { $('detail').innerHTML = dHtml; $('detail')._h = dHtml; }
+  renderBayesCurve(sr);
+  renderAnalytics(hist, rt.ledger || {});
+}
+
+function renderLegend() {
+  $('legend').innerHTML = `
+    <div><b>Robotic Hands (End-Effectors)</b>
+      <span>${efBadge('fork')} Heavy Fork (Pallets / Replen / Cages)</span>
+      <span>${efBadge('gripper')} Tote Gripper (Zone-A/B &amp; Backhaul)</span>
+      <span>${efBadge('vision')} Vacuum + LiDAR (Cold &amp; Cycle-Audit)</span>
+    </div>
+    <div><b>ABC Velocity-Slotted Racks</b>
+      <span><b style="color:#fbbf24;display:inline">■</b> A1–A4: Golden Fast-Movers (~62%)</span>
+      <span><b style="color:#38bdf8;display:inline">■</b> B1–B2: Standard Order Totes</span>
+      <span><b style="color:#c084fc;display:inline">■</b> B3–B4: Cold-Chain &amp; Fragile</span>
+      <span><b style="color:#fb923c;display:inline">■</b> C1–C4: Bulk Reserve &amp; Replen</span>
+    </div>
+    <div><b>High-Efficiency WMS Flow</b>
+      <span>1. Recv Docks W1–W4 &rarr; Directed Putaway</span>
+      <span>2. Zone-C Reserve &rarr; Zone-A Forward Replen</span>
+      <span>3. Golden/Std Picks &rarr; Put-Walls P1–P4</span>
+      <span>4. Backhaul Empty Totes + Ship Cages E1–E4</span>
+    </div>
+    <div><b>Controls &amp; Shortcuts</b>
+      <span>Drag 3D = Orbit &amp; Tilt Camera</span>
+      <span>Scroll = Zoom In on Robotic Arms</span>
+      <span>Click AMR / Order = Pin Inspector</span>
+      <span>Press Esc = Resume Auto-Spotlight</span>
+    </div>`;
+}
+
+const seenEv = new Set();
+const SEV = {assigned:'●', deferred:'◐', handoff:'▲', infeasible:'✕', relay:'⇄', eco:'🌿', chaos:'⚡', policy:'⚙'};
+function logEvents(evts) {
+  const box = $('log'), fresh = [];
+  for (const e of evts) {
+    const k = e.t + '|' + e.text;
+    if (seenEv.has(k)) break;
+    seenEv.add(k); fresh.push(e);
+  }
+  for (let i = fresh.length - 1; i >= 0; i--) {
+    const e = fresh[i], d = document.createElement('div');
+    d.className = e.kind; d.dataset.r = e.robot ?? -1; d.dataset.t = e.task ?? -1;
     d.innerHTML = `<time>${esc(e.t)}</time><span class="sev-${e.kind}">${SEV[e.kind] || '·'}</span><span>${esc(e.text)}</span>`;
-    box.prepend(d); }
-  while (box.children.length > 120) box.lastChild.remove(); }
+    box.prepend(d);
+  }
+  while (box.children.length > 150) box.lastChild.remove();
+}
 
-/* ---------- polling + connection status ---------- */
-let inFlight = false;
-async function tick(){
-  if (inFlight) return; inFlight = true;
-  try { const r = await fetch('/api/state', {cache:'no-store'}); if (!r.ok) throw 0; const d = await r.json(); const now = performance.now();
-    if (d.ts && (!snaps.length || d.ts > snaps[snaps.length - 1].ts)){
-      snaps.push({ts: d.ts, pos: new Map(d.robots.map(rb => [rb.id, [rb.x, rb.y]]))});
-      while (snaps.length > 30) snaps.shift();
-      const off = d.ts - now / 1000;                       // fetch jitter is smoothed away
-      clockOffset = clockOffset == null || Math.abs(off - clockOffset) > 2 ? off : clockOffset * 0.95 + off * 0.05; }
-    if (d.limits) LIM = d.limits;
-    if (d.kinds && d.kinds.length && !$('f-kind').options.length){ d.kinds.forEach(k => { KLABEL[k.name] = k.label;
-      $('f-kind').add(new Option(`${KG[k.name] || ''} ${k.label} (${k.work_time}s)`, k.name)); }); }
-    const first = !S.kinds.length; S = d; lastOk = Date.now(); if (first){ legend(); hint(); }
-    logEvents(d.events || []); render(); } catch (e) { /* shown by the connection pill */ } finally { inFlight = false; } }
-function conn(){ const age = (Date.now() - lastOk) / 1000, p = $('conn');
-  const down = !lastOk || age > 5, stale = !down && age > 1.5;
+/* ---------- SSE + Poll Ingestion ---------- */
+function ingestSnapshot(d) {
+  const nowPerf = performance.now(), nowWall = Date.now();
+  lastOk = nowWall;
+  if (d.warehouse) {
+    WH = d.warehouse;
+    if (WH.width && WH.height && (WH.width !== MW || WH.height !== MH)) {
+      MW = WH.width; MH = WH.height; fit();
+    }
+  }
+  if (d.kinds && d.kinds.length && !KINDS_CAT.length) {
+    KINDS_CAT = d.kinds;
+    d.kinds.forEach(k => {
+      KLABEL[k.name] = k.label;
+      const opt = new Option(`${k.label}`, k.name);
+      if (k.name === 'transport') opt.selected = true;
+      $('f-kind').add(opt);
+    });
+    renderLegend(); updateHint();
+  }
+  if (d.limits) LIM = d.limits;
+
+  if (d.ts && (!snaps.length || d.ts > snaps[snaps.length - 1].ts)) {
+    snaps.push({ts: d.ts, pos: new Map((d.robots || []).map(rb => [rb.id, [rb.x, rb.y]]))});
+    while (snaps.length > 35) snaps.shift();
+    const off = d.ts - nowPerf / 1000;
+    clockOffset = clockOffset == null || Math.abs(off - clockOffset) > 2 ? off : clockOffset * 0.95 + off * 0.05;
+
+    for (let i = 0; i < heatGrid.length; i++) heatGrid[i] *= 0.996;
+    (d.robots || []).forEach(rb => {
+      let tr = trails.get(rb.id);
+      if (!tr) { tr = []; trails.set(rb.id, tr); }
+      const last = tr[tr.length - 1];
+      if (!last || Math.hypot(rb.x - last[0], rb.y - last[1]) > 6) {
+        tr.push([rb.x, rb.y]);
+        if (tr.length > 26) tr.shift();
+      }
+      if (ACTIVE.has(rb.state) || rb.state === 'RETURNING') {
+        const gx = Math.min(HEAT_W - 1, Math.max(0, Math.floor(rb.x / MW * HEAT_W)));
+        const gy = Math.min(HEAT_H - 1, Math.max(0, Math.floor(rb.y / MH * HEAT_H)));
+        heatGrid[gy * HEAT_W + gx] += rb.carrying ? 1.5 : 0.8;
+      }
+    });
+
+    if (!dvrFrames.length || nowWall - dvrFrames[dvrFrames.length - 1].wallTs >= 250) {
+      dvrFrames.push({
+        wallTs: nowWall,
+        snap: {robots:d.robots, tasks:d.tasks, bases:d.bases, stats:d.stats, runtime:d.runtime, blockades:d.blockades}
+      });
+      if (dvrFrames.length > 960) {
+        dvrFrames.shift();
+        if (replayIdx !== null) replayIdx = Math.max(0, replayIdx - 1);
+      }
+    }
+  }
+
+  S = d;
+  logEvents(d.events || []);
+  if (selTask && nowWall - lastExplainFetch > 2200) fetchExplanation(selTask);
+  renderUI();
+}
+
+function connectStream() {
+  if (!window.EventSource) return;
+  const es = new EventSource('/api/stream');
+  es.onmessage = ev => { sseActive = true; try { ingestSnapshot(JSON.parse(ev.data)); } catch (_) {} };
+  es.onerror = () => { sseActive = false; };
+}
+connectStream();
+
+let pollBusy = false;
+setInterval(async () => {
+  if (sseActive && Date.now() - lastOk < 1200) return;
+  if (pollBusy) return;
+  pollBusy = true;
+  try { const r = await fetch('/api/state', {cache:'no-store'}); if (r.ok) ingestSnapshot(await r.json()); }
+  catch (_) {} finally { pollBusy = false; }
+}, 250);
+
+setInterval(() => {
+  const age = (Date.now() - lastOk) / 1000, p = $('conn');
+  if (replayIdx !== null) { p.className = 'pill replay'; p.lastElementChild.textContent = 'DVR Replay'; return; }
+  const down = !lastOk || age > 5, stale = !down && age > 1.6;
   p.className = 'pill' + (down ? ' down' : stale ? ' stale' : '');
-  p.lastElementChild.textContent = !lastOk ? 'connecting…' : down ? `disconnected · last data ${age.toFixed(0)} s ago` : stale ? `stale · ${age.toFixed(1)} s` : 'live';
-  cv.classList.toggle('dim', down && !!lastOk); }
-setInterval(tick, POLL); setInterval(conn, 500); tick(); legend(); hint(); detail();
-</script></body></html>
+  p.lastElementChild.textContent = !lastOk ? 'connecting…' : down ? `offline (${age.toFixed(0)}s)` : stale ? `stale` : sseActive ? 'SSE 10 Hz · Live' : 'Live';
+}, 400);
+
+renderLegend();
+renderUI();
+</script>
+</body>
+</html>

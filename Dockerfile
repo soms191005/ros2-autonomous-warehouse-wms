@@ -12,7 +12,7 @@ COPY scripts scripts
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh scripts/*.sh
 
-ENV ROBOTS=18 PORT=8080
+ENV ROBOTS=30 PORT=8080 SIM_SPEED=1
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["ros2", "launch", "battery_swarm", "swarm.launch.py"]
