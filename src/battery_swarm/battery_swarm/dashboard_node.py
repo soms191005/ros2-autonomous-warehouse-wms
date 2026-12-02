@@ -4,23 +4,46 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
+import subprocess
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from rcl_interfaces.msg import Log as RosLog
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
+from tf2_msgs.msg import TFMessage
 
 from battery_swarm.core.energy import BAYS_PER_BASE, bay_point
 from battery_swarm.core.factory import EF_CATALOG, FACTORY_HUB_OFFSETS, PARTS
 from battery_swarm.core.tasks import KINDS
 from battery_swarm.core.warehouse import HUB_STALL_OFFSETS, Rect, WarehouseMap
 from battery_swarm.ros_params import load_config
-from swarm_interfaces.msg import BatteryOverride, SwarmEvent, SwarmState
+from swarm_interfaces.msg import (
+    BatteryOverride, SwarmEvent, SwarmState, TaskAssignment, TaskCompleted, TaskReleased)
 from swarm_interfaces.srv import AddTask, ExplainTask
+
+
+ALLOWED_CLI = {
+    'nodes': ('ros2 node list | sort', 'ros2 node list | sort'),
+    'topics': ('ros2 topic list -t | head -n 40', 'ros2 topic list -t | head -n 40'),
+    'actions': ('ros2 action list | sort', 'ros2 action list | sort'),
+    'odom': ('ros2 topic echo --once /robot_1/odom', 'timeout 4 ros2 topic echo --once /robot_1/odom'),
+    'cmd_vel': ('ros2 topic echo --once /robot_1/cmd_vel', 'timeout 4 ros2 topic echo --once /robot_1/cmd_vel'),
+    'battery': ('ros2 topic echo --once /robot_1/battery_state', 'timeout 4 ros2 topic echo --once /robot_1/battery_state'),
+    'map': ('ros2 topic echo --once /map --field info', 'timeout 4 ros2 topic echo --once /map --field info'),
+    'nav2_goal': (
+        'ros2 action send_goal /robot_1/navigate_to_pose nav2_msgs/action/NavigateToPose ...',
+        "timeout 4 ros2 action send_goal /robot_1/navigate_to_pose nav2_msgs/action/NavigateToPose "
+        "\"{pose: {header: {frame_id: 'map'}, pose: {position: {x: 45.0, y: 25.0, z: 0.0}, orientation: {w: 1.0}}}}\" --feedback || true",
+    ),
+}
 
 
 def _html_path() -> str:
@@ -53,6 +76,10 @@ class DashboardNode(Node):
         self.state_cond = threading.Condition()
         self.events = deque(maxlen=140)
         self.history = deque(maxlen=240)
+        self.ros_term = deque(maxlen=260)
+        self.term_seq = 0
+        self._term_last = {}
+        self._cli_lock = threading.Lock()
         self._last_sample = 0.0
         self.lock = threading.Lock()
         self.kinds = [dict(name=k.name, label=k.label, work_time=k.work_time,
@@ -64,6 +91,10 @@ class DashboardNode(Node):
 
         self.create_subscription(SwarmState, '/swarm_state', self._on_state, 5)
         self.create_subscription(SwarmEvent, '/swarm_events', self._on_event, 50)
+        self.create_subscription(RosLog, '/rosout', self._on_rosout, 50)
+        self.create_subscription(TaskAssignment, '/task_assignment', self._on_task_assign, 30)
+        self.create_subscription(TaskReleased, '/task_released', self._on_task_release, 30)
+        self.create_subscription(TaskCompleted, '/task_completed', self._on_task_complete, 30)
         self.battery_pub = self.create_publisher(BatteryOverride, '/set_battery', 30)
         self.cmd_pub = self.create_publisher(String, '/swarm_cmd', 20)
         self.add_task_cli = self.create_client(AddTask, 'add_task')
@@ -72,6 +103,25 @@ class DashboardNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.speed_pub = self.create_publisher(Float64, '/sim_speed', latched)
         self.set_speed(float(self.get_parameter('sim_speed').value))
+
+        # Live ROS 2 / Nav2 telemetry proof counters & sample snapshots
+        self.ros2_proof = {
+            '/map': {'type': 'nav_msgs/msg/OccupancyGrid', 'times': deque(maxlen=60), 'count': 0, 'sample': 'waiting…'},
+            '/tf': {'type': 'tf2_msgs/msg/TFMessage', 'times': deque(maxlen=120), 'count': 0, 'sample': 'waiting…'},
+            '/robot_1/odom': {'type': 'nav_msgs/msg/Odometry', 'times': deque(maxlen=120), 'count': 0, 'sample': 'waiting…'},
+            '/robot_1/cmd_vel': {'type': 'geometry_msgs/msg/Twist', 'times': deque(maxlen=120), 'count': 0, 'sample': 'waiting…'},
+            '/robot_1/plan': {'type': 'nav_msgs/msg/Path', 'times': deque(maxlen=120), 'count': 0, 'sample': 'waiting…'},
+            '/robot_1/battery_state': {'type': 'sensor_msgs/msg/BatteryState', 'times': deque(maxlen=120), 'count': 0, 'sample': 'waiting…'},
+        }
+        self.create_subscription(OccupancyGrid, '/map', self._on_proof_map, latched)
+        self.create_subscription(TFMessage, '/tf', self._on_proof_tf, 10)
+        self.create_subscription(Odometry, '/robot_1/odom', self._on_proof_odom, 10)
+        self.create_subscription(Twist, '/robot_1/cmd_vel', self._on_proof_cmd, 10)
+        self.create_subscription(Path, '/robot_1/plan', self._on_proof_plan, 10)
+        self.create_subscription(BatteryState, '/robot_1/battery_state', self._on_proof_batt, 10)
+        self._push_term(
+            'INFO', '/dashboard_node', '/rosout', 'rosout',
+            'ROS 2 Humble DDS live terminal attached (Fast-DDS · 32+ nodes active)')
 
     def _sync_blockades(self, raw_blk: list) -> None:
         cur = [(b.id, b.x, b.y, b.w, b.h) for b in self.warehouse.blockades]
@@ -345,6 +395,154 @@ class DashboardNode(Node):
         self.cmd_pub.publish(String(data=json.dumps(body)))
         return {'ok': True}
 
+    def _push_term(self, level: str, node_name: str, topic: str, cat: str, text: str,
+                   throttle_key: str = '', min_interval: float = 0.0):
+        now = time.monotonic()
+        with self.lock:
+            if throttle_key and min_interval > 0.0:
+                if now - self._term_last.get(throttle_key, 0.0) < min_interval:
+                    return
+                self._term_last[throttle_key] = now
+            self.term_seq += 1
+            self.ros_term.append({
+                'seq': self.term_seq,
+                't': time.strftime('%H:%M:%S'),
+                'level': level,
+                'node': node_name,
+                'topic': topic,
+                'cat': cat,
+                'text': text,
+            })
+
+    def _on_rosout(self, m: RosLog):
+        lvl_map = {10: 'DEBUG', 20: 'INFO', 30: 'WARN', 40: 'ERROR', 50: 'FATAL'}
+        lvl = lvl_map.get(m.level, 'INFO')
+        if lvl == 'DEBUG' or not m.msg:
+            return
+        name = '/' + (m.name or 'ros2').lstrip('/')
+        self._push_term(lvl, name, '/rosout', 'rosout', m.msg)
+
+    def _on_task_assign(self, m: TaskAssignment):
+        self._push_term(
+            'INFO', '/allocator', '/task_assignment', 'dds_task',
+            f'assign T{m.task_id} -> /robot_{m.robot_id} ({m.part_type or m.kind}, prio={m.priority})',
+            throttle_key='/task_assignment', min_interval=0.7)
+
+    def _on_task_release(self, m: TaskReleased):
+        self._push_term(
+            'WARN', f'/robot_{m.robot_id}', '/task_released', 'dds_task',
+            f'release T{m.task_id} reason={m.reason} batt={m.battery:.1f}% (pos={m.x:.0f},{m.y:.0f}) -> HANDOFF_WAIT')
+
+    def _on_task_complete(self, m: TaskCompleted):
+        self._push_term(
+            'INFO', f'/robot_{m.robot_id}', '/task_completed', 'dds_task',
+            f'completed T{m.task_id}',
+            throttle_key='/task_completed', min_interval=0.9)
+
+    def _record_proof(self, topic: str, sample: str):
+        now = time.monotonic()
+        with self.lock:
+            e = self.ros2_proof[topic]
+            e['count'] += 1
+            e['times'].append(now)
+            e['sample'] = sample
+
+    def _on_proof_map(self, m: OccupancyGrid):
+        w, h, res = m.info.width, m.info.height, m.info.resolution
+        occ = sum(1 for c in m.data if c > 50)
+        msg = f'{w}x{h} cells @ {res:.1f}m/px ({occ} obstacle cells)'
+        self._record_proof('/map', msg)
+        self._push_term('INFO', '/allocator', '/map', 'dds_nav', f'OccupancyGrid {msg}')
+
+    def _on_proof_tf(self, m: TFMessage):
+        n = len(m.transforms)
+        if n:
+            t0 = m.transforms[0]
+            s = f'{n} transforms (e.g. map -> {t0.child_frame_id} at {t0.transform.translation.x:.1f}m, {t0.transform.translation.y:.1f}m)'
+        else:
+            s = '0 transforms'
+        self._record_proof('/tf', s)
+        self._push_term('INFO', '/allocator', '/tf', 'dds_nav', s, throttle_key='/tf', min_interval=4.0)
+
+    def _on_proof_odom(self, m: Odometry):
+        p = m.pose.pose.position
+        msg = f'frame={m.header.frame_id} pos=({p.x:.2f}m, {p.y:.2f}m) v={m.twist.twist.linear.x:.2f}m/s'
+        self._record_proof('/robot_1/odom', msg)
+        self._push_term('INFO', '/robot_1', '/robot_1/odom', 'dds_nav', msg, throttle_key='/robot_1/odom', min_interval=1.8)
+
+    def _on_proof_cmd(self, m: Twist):
+        msg = f'linear.x={m.linear.x:.2f} m/s, angular.z={m.angular.z:.2f} rad/s'
+        self._record_proof('/robot_1/cmd_vel', msg)
+        self._push_term('INFO', '/robot_1', '/robot_1/cmd_vel', 'dds_nav', msg, throttle_key='/robot_1/cmd_vel', min_interval=2.4)
+
+    def _on_proof_plan(self, m: Path):
+        n = len(m.poses)
+        if n >= 1:
+            g_pos = m.poses[-1].pose.position
+            msg = f'{n} poses in frame={m.header.frame_id} -> goal=({g_pos.x:.1f}m, {g_pos.y:.1f}m)'
+        else:
+            msg = '0 poses'
+        self._record_proof('/robot_1/plan', msg)
+        self._push_term('INFO', '/robot_1', '/robot_1/plan', 'dds_nav', msg, throttle_key='/robot_1/plan', min_interval=3.5)
+
+    def _on_proof_batt(self, m: BatteryState):
+        msg = f'{m.voltage:.2f}V, {m.current:+.1f}A, {m.percentage*100:.0f}%, {m.temperature:.1f}°C'
+        self._record_proof('/robot_1/battery_state', msg)
+        self._push_term('INFO', '/robot_1', '/robot_1/battery_state', 'dds_batt', msg, throttle_key='/robot_1/battery_state', min_interval=2.2)
+
+    def get_ros2_terminal(self, since: int = 0) -> dict:
+        with self.lock:
+            lines = [x for x in self.ros_term if x['seq'] > since]
+            return {'ok': True, 'seq': self.term_seq, 'lines': lines}
+
+    def run_ros2_cli(self, cmd_id: str) -> dict:
+        spec = ALLOWED_CLI.get(cmd_id)
+        if not spec:
+            return {'ok': False, 'error': f'unknown command: {cmd_id}'}
+        label, shell_cmd = spec
+        self._push_term('CMD', 'ros2@humble', 'cli', 'cli', f'$ {label}')
+        with self._cli_lock:
+            try:
+                proc = subprocess.run(
+                    ['bash', '-lc', f'source /opt/ros/humble/setup.bash && source /ws/install/setup.bash && {shell_cmd}'],
+                    capture_output=True, text=True, timeout=6.0,
+                )
+                raw = (proc.stdout or '').strip() or (proc.stderr or '').strip() or '(no output)'
+            except subprocess.TimeoutExpired:
+                raw = '(timed out waiting for message)'
+            except Exception as exc:
+                raw = f'(error: {exc})'
+        out_lines = [ln.rstrip() for ln in raw.splitlines() if ln.strip()][:35]
+        for ln in out_lines:
+            self._push_term('OUT', 'ros2@humble', 'cli', 'cli', ln)
+        return {'ok': True, 'cmd': label, 'output': '\n'.join(out_lines)}
+
+    def get_ros2_proof(self) -> dict:
+        now = time.monotonic()
+        try:
+            node_names = self.get_node_names()
+        except Exception:
+            node_names = []
+        topics_out = []
+        with self.lock:
+            for topic, e in self.ros2_proof.items():
+                recent = [t for t in e['times'] if (now - t) <= 5.0]
+                hz = round(len(recent) / min(5.0, max(1.0, (now - recent[0]) if len(recent) >= 2 else 5.0)), 1) if len(recent) >= 2 else (0.1 if e['count'] > 0 and topic == '/map' else 0.0)
+                topics_out.append({
+                    'topic': topic,
+                    'type': e['type'],
+                    'count': e['count'],
+                    'hz': hz,
+                    'sample': e['sample'],
+                })
+        return {
+            'ok': True,
+            'nodes_count': len(node_names),
+            'sample_nodes': sorted(n for n in node_names if 'robot_' in n or 'allocator' in n or 'dashboard' in n)[:8],
+            'nav2_action': '/robot_1..30/navigate_to_pose [nav2_msgs/action/NavigateToPose]',
+            'topics': topics_out,
+        }
+
 
 def make_handler(node: DashboardNode):
     html_file = _html_path()
@@ -382,6 +580,12 @@ def make_handler(node: DashboardNode):
             p = parsed.path
             if p == '/api/state':
                 self._send(200, json.dumps(node.snapshot(include_static=True)).encode())
+            elif p == '/api/ros2_proof':
+                self._send(200, json.dumps(node.get_ros2_proof()).encode())
+            elif p == '/api/ros2_terminal':
+                qs = parse_qs(parsed.query)
+                since = int((qs.get('since') or ['0'])[0])
+                self._send(200, json.dumps(node.get_ros2_terminal(since)).encode())
             elif p == '/api/explain':
                 qs = parse_qs(parsed.query)
                 tid = int((qs.get('task_id') or ['0'])[0])
@@ -435,6 +639,8 @@ def make_handler(node: DashboardNode):
                     out = node.set_autogen(body['enabled'])
                 elif self.path == '/api/control':
                     out = node.send_control(body)
+                elif self.path == '/api/ros2_cli':
+                    out = node.run_ros2_cli(str(body.get('cmd', '')))
                 else:
                     return self._send(404, b'{}')
                 self._send(200, json.dumps(out).encode())

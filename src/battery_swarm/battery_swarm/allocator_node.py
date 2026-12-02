@@ -4,11 +4,14 @@ import math
 import random
 from typing import Optional
 
+from geometry_msgs.msg import TransformStamped
+from nav_msgs.msg import OccupancyGrid
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
+from tf2_msgs.msg import TFMessage
 
 from swarm_interfaces.msg import (
     Base, BatteryOverride, RobotState, SwarmEvent, SwarmState, Task,
@@ -61,6 +64,7 @@ class AllocatorNode(Node):
         self.true_drain = {}
         self._grid_sync_counter = 0
         self._save_counter = 0
+        self._tf_tick = 0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.assign_pub = self.create_publisher(TaskAssignment, '/task_assignment', 30)
@@ -68,6 +72,8 @@ class AllocatorNode(Node):
         self.event_pub = self.create_publisher(SwarmEvent, '/swarm_events', 50)
         self.ctrl_pub = self.create_publisher(String, '/swarm_control', latched)
         self.battery_pub = self.create_publisher(BatteryOverride, '/set_battery', 30)
+        self.map_pub = self.create_publisher(OccupancyGrid, '/map', latched)
+        self.tf_pub = self.create_publisher(TFMessage, '/tf', 10)
 
         self.create_subscription(RobotState, '/robot_states', self._on_robot, 80)
         self.create_subscription(TaskCompleted, '/task_completed', self._on_done, 20)
@@ -86,6 +92,7 @@ class AllocatorNode(Node):
                 self._spawn_supplemental_factory_order()
 
         self._broadcast_control()
+        self._publish_map()
         self.create_timer(TICK, self._tick)
         self.create_timer(STATE_PERIOD, self._publish_state)
         self.get_logger().info(
@@ -116,6 +123,33 @@ class AllocatorNode(Node):
 
     def _broadcast_control(self):
         self.ctrl_pub.publish(String(data=json.dumps(self._control_payload())))
+
+    def _publish_map(self):
+        """Publish standard ROS 2 /map OccupancyGrid (0.5 m/cell, 1 unit = 0.05 m)."""
+        wh = self.alloc.warehouse
+        res_m = 0.5
+        unit_per_cell = res_m / 0.05  # 10 units per 0.5 m grid cell
+        w = max(1, int(round(wh.width / unit_per_cell)))
+        h = max(1, int(round(wh.height / unit_per_cell)))
+        data = [0] * (w * h)
+        for obs in wh.obstacles:
+            x0 = max(0, int(math.floor(obs.x / unit_per_cell)))
+            x1 = min(w - 1, int(math.ceil((obs.x + obs.w) / unit_per_cell)))
+            y0 = max(0, int(math.floor(obs.y / unit_per_cell)))
+            y1 = min(h - 1, int(math.ceil((obs.y + obs.h) / unit_per_cell)))
+            for gy in range(y0, y1 + 1):
+                row_off = gy * w
+                for gx in range(x0, x1 + 1):
+                    data[row_off + gx] = 100
+        grid = OccupancyGrid()
+        grid.header.stamp = self.get_clock().now().to_msg()
+        grid.header.frame_id = 'map'
+        grid.info.resolution = res_m
+        grid.info.width = w
+        grid.info.height = h
+        grid.info.origin.orientation.w = 1.0
+        grid.data = data
+        self.map_pub.publish(grid)
 
     # -- subscriptions ----------------------------------------------------
 
@@ -205,6 +239,7 @@ class AllocatorNode(Node):
             self.alloc.set_blockades(
                 [x for x in self.alloc.warehouse.blockades if x.id != bid] + [rect])
             self._broadcast_control()
+            self._publish_map()
             self._event('chaos', -1, -1, f'Added aisle blockade "{rect.label}" at ({rect.x:.0f}, {rect.y:.0f})')
 
         elif op == 'blockade_remove':
@@ -212,11 +247,13 @@ class AllocatorNode(Node):
             kept = [b for b in self.alloc.warehouse.blockades if b.id != bid]
             self.alloc.set_blockades(kept)
             self._broadcast_control()
+            self._publish_map()
             self._event('policy', -1, -1, f'Cleared blockade {bid}')
 
         elif op == 'blockades_clear':
             self.alloc.warehouse.clear_blockades()
             self._broadcast_control()
+            self._publish_map()
             self._event('policy', -1, -1, 'Cleared all aisle blockades')
 
         elif op == 'chaos':
@@ -303,11 +340,13 @@ class AllocatorNode(Node):
             if has_spill:
                 wh.clear_blockades()
                 self._broadcast_control()
+                self._publish_map()
                 self._event('policy', -1, -1, 'Hazmat spill cleared — all warehouse aisles & express lanes reopened')
             else:
                 key = 'factory_spill' if wh.factory_mode else 'aisle_spill'
                 wh.set_blockades(PRESET_BLOCKADES[key])
                 self._broadcast_control()
+                self._publish_map()
                 self._event('chaos', -1, -1, f'AISLE SPILL: {len(PRESET_BLOCKADES[key])} hazard barriers deployed — A* detours active')
 
         elif preset == 'brownout':
@@ -365,6 +404,7 @@ class AllocatorNode(Node):
                 if r.state == 'DEAD' or r.battery < 25.0:
                     self.battery_pub.publish(BatteryOverride(robot_id=r.id, battery=92.0))
             self._broadcast_control()
+            self._publish_map()
             self._event('policy', -1, -1, 'Clean state restored: Flagship policy ON, all hubs online, corridors clear')
 
     # -- services ---------------------------------------------------------
@@ -517,6 +557,25 @@ class AllocatorNode(Node):
             rt['factory'] = f_dict
         msg.runtime_json = json.dumps(rt)
         self.state_pub.publish(msg)
+
+        # Broadcast /tf (map -> robot_N/base_link) at 5 Hz across all AMRs
+        self._tf_tick += 1
+        if self._tf_tick >= 2 and robots:
+            self._tf_tick = 0
+            tfs = []
+            for r in sorted(robots, key=lambda r: r.id):
+                ts = TransformStamped()
+                ts.header.stamp = msg.stamp
+                ts.header.frame_id = 'map'
+                ts.child_frame_id = f'robot_{r.id}/base_link'
+                ts.transform.translation.x = float(r.x * 0.05)
+                ts.transform.translation.y = float(r.y * 0.05)
+                ts.transform.translation.z = 0.0
+                half = 0.5 * float(r.arm_angle)
+                ts.transform.rotation.z = math.sin(half)
+                ts.transform.rotation.w = math.cos(half)
+                tfs.append(ts)
+            self.tf_pub.publish(TFMessage(transforms=tfs))
 
 
 def main(args=None):

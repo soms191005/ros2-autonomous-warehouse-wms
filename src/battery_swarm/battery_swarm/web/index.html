@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ROS 2 Battery-Aware Warehouse Swarm &amp; BMS Twin</title>
+<title>ROS 2 Battery-Aware Warehouse Swarm</title>
 <meta name="color-scheme" content="dark">
 <style>
 :root {
@@ -118,11 +118,10 @@ label { display: block; font-size: 10.5px; color: var(--mute); margin-bottom: 2p
 
 /* KPI Strip */
 .kpis {
-  display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr));
+  display: grid; grid-template-columns: repeat(4, minmax(170px, 1fr));
   gap: 9px; padding: 10px 16px 0;
 }
-@media (max-width: 1280px) { .kpis { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
-@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(140px, 1fr)); } }
+@media (max-width: 1080px) { .kpis { grid-template-columns: repeat(2, minmax(150px, 1fr)); } }
 .kpi {
   background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
   padding: 8px 11px; min-width: 0;
@@ -222,13 +221,22 @@ canvas#map.crosshair { cursor: crosshair; }
 
 /* Right Workbench */
 .workbench { display: flex; flex-direction: column; min-height: 620px; }
-.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; background: var(--bg2); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 9px; }
-.tabs button { border: 0; background: transparent; color: var(--mute); padding: 6px 3px; border-radius: 6px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--bg2); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 9px; }
+.tabs button { border: 0; background: transparent; color: var(--mute); padding: 7px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
 .tabs button.on, .tabs button.on:hover { background: var(--panel2); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
 .tab-pane { display: none; flex-direction: column; gap: 9px; flex: 1; min-height: 0; }
 .tab-pane.on { display: flex; }
 
-.bms-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 7px 0; }
+.bms-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 7px 0; }
+.proof-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.proof-row {
+  background: #0a0f18; border: 1px solid #202d44; border-radius: 7px; padding: 6px 8px;
+  display: flex; flex-direction: column; gap: 2px; font-size: 11px;
+}
+.proof-row .pr-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.proof-row .pr-topic { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: #7dd3fc; font-size: 11px; }
+.proof-row .pr-hz { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 99px; background: rgba(45,212,191,0.16); color: var(--teal); font-weight: 700; }
+.proof-row .pr-sample { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bms-tile { background: #0a0f18; border: 1px solid #202d44; border-radius: 7px; padding: 5px 7px; text-align: center; }
 .bms-tile .tk { font-size: 9.5px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
 .bms-tile .tv { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 1px; }
@@ -332,6 +340,36 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 .sev-deferred, .sev-handoff { color: var(--amber); }
 .sev-infeasible, .sev-chaos { color: var(--red); } .sev-policy { color: var(--purple); }
 
+/* Embedded Live ROS 2 Terminal */
+.ros-term-bar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ros-term-cli {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  padding: 5px 7px; border-radius: 7px; background: #0a0f18; border: 1px solid #202d44;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+}
+.ros-term-cli .prompt { color: var(--teal); font-weight: 700; white-space: nowrap; }
+.ros-term-cli button { padding: 2px 7px; font-size: 10.5px; border-radius: 5px; background: #121a28; border-color: #293852; color: #cbd5e1; }
+.ros-term-cli button:hover:not(:disabled) { border-color: var(--cyan); color: #fff; background: #1a263b; }
+.ros-term {
+  flex: 1 1 0; min-height: 0; overflow: auto;
+  background: #06090f; border: 1px solid #1e293b; border-radius: 7px;
+  padding: 7px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; line-height: 1.42; color: #cbd5e1;
+}
+.rt-line { display: flex; gap: 6px; padding: 1.5px 0; border-bottom: 1px solid rgba(30,41,59,0.45); white-space: pre-wrap; word-break: break-word; }
+.rt-ts { color: #64748b; flex: none; }
+.rt-lvl { font-weight: 700; flex: none; min-width: 40px; }
+.rt-lvl.INFO { color: #2dd4bf; }
+.rt-lvl.WARN { color: #f59e0b; }
+.rt-lvl.ERROR, .rt-lvl.FATAL { color: #f87171; }
+.rt-lvl.CMD { color: #38bdf8; }
+.rt-lvl.OUT { color: #a5b4fc; }
+.rt-node { color: #93c5fd; flex: none; }
+.rt-topic { color: #c084fc; flex: none; }
+.rt-msg { color: #e2e8f0; flex: 1 1 auto; }
+.rt-line.CMD .rt-msg { color: #38bdf8; font-weight: 700; }
+.rt-line.OUT .rt-msg { color: #dbeafe; }
+
 #tip {
   position: fixed; pointer-events: none; background: rgba(16,22,34,0.96);
   backdrop-filter: blur(8px); border: 1px solid var(--line2); border-radius: 8px;
@@ -344,17 +382,16 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 
 <header>
   <div class="brand">
-    <div class="brand-mark">BM</div>
+    <div class="brand-mark">R2</div>
     <div>
-      <h1>ROS 2 Battery-Aware Warehouse Swarm &amp; BMS Twin <span class="badge-pol" id="pol-badge">Conformal Risk ε=1% · 48V LiFePO4 BMS</span></h1>
-      <div class="sub">Split Conformal Risk Gate &middot; 16S LiFePO4 BMS &middot; Physics Regen (m&middot;g&middot;&Delta;h + &frac12;mv&sup2;) &middot; Kiva One-Way Aisles &middot; Microgrid kW Orchestrator</div>
+      <h1>ROS 2 Battery-Aware Warehouse Swarm <span class="badge-pol" id="pol-badge">Battery-Aware Safety: ON</span></h1>
+      <div class="sub">30 Autonomous Mobile Robots &middot; ROS 2 Humble / Nav2 Navigation &middot; Battery-Safe Peer Handoffs &amp; Auctioning</div>
     </div>
   </div>
   <span class="pill" id="conn" role="status"><i></i><span>connecting&hellip;</span></span>
-  <button id="btn-guide" class="on" title="Show or hide the plain-English visual guide explaining how the swarm works">&#128161; How It Works</button>
   <div class="hdr-right">
     <div>
-      <label>Warehouse Twin View</label>
+      <label>Warehouse View</label>
       <div class="seg" id="view-mode">
         <button data-v="3d" class="on">3D Isometric Warehouse</button>
         <button data-v="2d">2D Warehouse CAD</button>
@@ -371,54 +408,26 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
       </div>
     </div>
     <div>
-      <label>WMS Order Wave</label>
-      <button id="auto" class="on">Auto WMS Wave: ON</button>
+      <label>Auto Orders</label>
+      <button id="auto" class="on">Auto Orders: ON</button>
     </div>
   </div>
 </header>
 
-<div class="chaos-bar" aria-label="Live Battery and Warehouse Stress Tests">
-  <span class="tag">&#128267; Battery &amp; Grid Stress Tests:</span>
-  <button class="danger-btn" data-chaos="brownout" title="Drops 5 working robots right to their Point-of-No-Return reserve — watch safe handoffs + limp-home docking">&#128267; 5&times; Battery Brownout</button>
-  <button class="chaos-btn" data-chaos="grid_cap" title="Caps each hub transformer to 20 kW — watch smart demand-response prioritize <42% SoC robots">&#9889; 20kW Microgrid Cap</button>
-  <button class="chaos-btn" data-chaos="heatwave" title="Raises ambient temp to 40°C — watch LiFePO4 cells warm up and trigger BMS active thermal derating">&#127777; 40&deg;C Pack Heatwave</button>
-  <button class="chaos-btn" data-chaos="blackout" title="Cuts power to Charging Hub 2 — watch docked robots unplug and evacuate to online hubs">&#128268; Hub 2 Power Outage</button>
-  <button class="chaos-btn" data-chaos="surge" title="Floods the WMS with 12 urgent picks — triggers >=64% SoC early opportunity undocking!">&#9889; Peak Wave (Early Undock)</button>
-  <button class="chaos-btn" data-chaos="spill" title="Drops hazmat barriers across rack aisles — A* detours recalculate energy live">&#128679; Aisle Spill Detours</button>
-  <button class="chaos-btn" data-chaos="long_relay" title="Dispatches a cross-warehouse pallet split across multiple battery-safe relay legs">&#8644; Multi-AMR Relay</button>
-  <button id="btn-reset" title="Restores clean defaults, clears spills, restores grid kW &amp; 24°C HVAC, and tops up low packs">&#8634; Reset Clean Fleet</button>
+<div class="chaos-bar" aria-label="Live Warehouse Demo Actions">
+  <span class="tag">Demo Scenarios:</span>
+  <button class="danger-btn" data-chaos="brownout" title="Drops carrying robots to low battery so you can watch live robot-to-robot handoff and safe charging">&#128267; Low-Battery Handoff Test</button>
+  <button class="chaos-btn" data-chaos="spill" title="Places obstacle barriers across aisles so Nav2/A* detours recalculate live">&#128679; Aisle Obstacle</button>
+  <button class="chaos-btn" data-chaos="surge" title="Injects 12 urgent orders across Fork, Gripper, and Vision AMRs">&#128230; Order Surge</button>
+  <button class="chaos-btn" data-chaos="blackout" title="Turns off Charging Hub 2 so docked robots relocate cleanly to online hubs">&#128268; Charger Outage</button>
+  <button id="btn-reset" title="Restores clean defaults, clears obstacles, turns all hubs on, and tops up low packs">&#8634; Reset Fleet</button>
 </div>
 
-<section class="story-strip" id="story-strip" aria-label="Plain-English System Guide">
-  <div class="story-step">
-    <div class="st-head"><span><i class="st-num">1</i>Conformal + BMS Auction</span><span class="badge-pol" id="st-conf-pill">Conformal ON</span></div>
-    <div class="st-body">Matches robotic hand (<b>FORK / GRIP / VISN</b>), protects hot/aged packs, &amp; guarantees <b>&le;1%</b> battery-risk using empirical residuals (including aborted trips).</div>
-    <div class="st-live" id="st-live-1">Calibrating drain residuals&hellip;</div>
-  </div>
-  <div class="story-step">
-    <div class="st-head"><span><i class="st-num">2</i>Kiva One-Way &amp; Backhauls</span><span class="badge-pol" style="border-color:rgba(45,212,191,0.4);color:#5eead4" id="st-ow-pill">▲/▼ Flow ON</span></div>
-    <div class="st-body">Alternating <b>▲ North / ▼ South</b> rack aisles stop head-on deadlocks; Put-Wall drop-offs chain empty-tote return backhauls (<b>&#128279;</b>) to cut empty travel.</div>
-    <div class="st-live" id="st-live-2">One-way aisle circulation active</div>
-  </div>
-  <div class="story-step">
-    <div class="st-head"><span><i class="st-num">3</i>Zero-Death PoNR &amp; Regen</span><span class="badge-pol" style="border-color:rgba(52,211,153,0.45);color:#6ee7b7">0 Stranded</span></div>
-    <div class="st-body">AMRs sense surprise weight/heat, downshift <b>-25% ECO</b>, harvest <b>Tier-2/3 mast gravity (m&middot;g&middot;&Delta;h)</b>, or hand off safely <i>before</i> breaching charger-return reserve.</div>
-    <div class="st-live" id="st-live-3">0 dead &middot; Mast + Wheel regen active</div>
-  </div>
-  <div class="story-step">
-    <div class="st-head"><span><i class="st-num">4</i>Microgrid Smart Charging</span><span class="badge-pol" style="border-color:rgba(245,158,11,0.45);color:#fcd34d">48V LiFePO4</span></div>
-    <div class="st-body">Anti-herd staggered return thresholds prevent charger queues, hub <b>kW</b> caps prioritize <b>&lt;42% SoC</b> bots, &amp; waves trigger <b>&ge;64%</b> early undock.</div>
-    <div class="st-live" id="st-live-4">4 hubs balanced under kW cap</div>
-  </div>
-</section>
-
-<section class="kpis" aria-label="Executive Battery and Energy Telemetry">
-  <div class="kpi" id="k-batt"><div class="k">Fleet Stored Energy (SoC)</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-eff"><div class="k">Energy Efficiency &amp; Regen</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-hubs"><div class="k">Microgrid Load (4 Hubs)</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-fleet"><div class="k">Battery Survival &amp; Strategy</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-temp"><div class="k">LiFePO4 Thermal &amp; SoH</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-done"><div class="k">Orders / kWh &amp; WMS Flow</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+<section class="kpis" aria-label="Fleet Overview Telemetry">
+  <div class="kpi" id="k-batt"><div class="k">Fleet Battery</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-fleet"><div class="k">Active Robots</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-done"><div class="k">Orders Completed</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-hubs"><div class="k">Charging Hubs</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
 </section>
 
 <!-- Live Goods-to-Person Put-Walls & ABC Slotting Telemetry -->
@@ -438,7 +447,7 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
         <button data-cm="pan">&#9995; Free Pan</button>
       </div>
       <div class="spacer"></div>
-      <button id="t-bms" class="on">&#128267; BMS HUD</button>
+      <button id="t-bms" class="on">&#128267; Battery %</button>
       <button id="t-aisles" class="on" title="Show Kiva one-way aisle flow arrows">▲/▼ Flow</button>
       <button id="t-routes" class="on">Routes</button>
       <button id="t-trails" class="on">Trails</button>
@@ -514,47 +523,37 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
     </form>
   </section>
 
-  <!-- Right Column: Multi-Tab Battery & BMS Workbench -->
+  <!-- Right Column: Clean 3-Tab Fleet & ROS 2 Workbench -->
   <section class="card workbench">
     <div class="tabs" role="tablist">
-      <button class="on" data-tab="insp">Inspector &amp; Cell</button>
-      <button data-tab="bms">&#128267; BMS &amp; Grid</button>
-      <button data-tab="fleet">30-AMR Packs</button>
-      <button data-tab="lab">Policy &amp; Chaos</button>
-      <button data-tab="charts">Energy Charts</button>
+      <button class="on" data-tab="insp">Robot Inspector</button>
+      <button data-tab="fleet">Fleet (30 AMRs)</button>
+      <button data-tab="ros2">ROS 2 &amp; Controls</button>
     </div>
 
-    <!-- TAB 1: Auto-Spotlight Cell BMS + PoNR Survival + Bayesian Drain + Auction -->
+    <!-- TAB 1: Clean Robot Inspector + Return Reserve + Task Auction -->
     <div class="tab-pane on" id="pane-insp">
       <div class="subcard">
         <div class="card-h">
-          <h2>Self-Aware BMS &amp; Survival Guard</h2>
-          <button id="btn-spotlight" class="on" style="padding:2px 8px;font-size:10.5px" title="Automatically spotlight active robots until you click a specific one">Auto-Spotlight: ON</button>
+          <h2>Robot Status &amp; Battery Guard</h2>
+          <button id="btn-spotlight" class="on" style="padding:2px 8px;font-size:10.5px" title="Automatically spotlight active robots until you click a specific one">Auto-Follow: ON</button>
         </div>
         <div class="thought-box" id="thought-box">Waiting for robot telemetry&hellip;</div>
         <div class="bms-tiles" id="bms-tiles">
-          <div class="bms-tile"><div class="tk">Pack Voltage</div><div class="tv" id="bt-v">&ndash;</div><div class="ts" id="bt-vs">16S LiFePO4</div></div>
-          <div class="bms-tile"><div class="tk">Pack Current</div><div class="tv" id="bt-i">&ndash;</div><div class="ts" id="bt-is">Inverter</div></div>
-          <div class="bms-tile"><div class="tk">Cell Temp</div><div class="tv" id="bt-t">&ndash;</div><div class="ts" id="bt-ts">Limit 42&deg;C</div></div>
-          <div class="bms-tile"><div class="tk">Health (SoH)</div><div class="tv" id="bt-h">&ndash;</div><div class="ts" id="bt-hs">1.5 kWh</div></div>
+          <div class="bms-tile"><div class="tk">Battery</div><div class="tv" id="bt-v">&ndash;</div><div class="ts" id="bt-vs">&ndash;</div></div>
+          <div class="bms-tile"><div class="tk">Pack Voltage</div><div class="tv" id="bt-i">&ndash;</div><div class="ts" id="bt-is">48V Nom</div></div>
+          <div class="bms-tile"><div class="tk">Speed</div><div class="tv" id="bt-t">&ndash;</div><div class="ts" id="bt-ts">Nav2 Odom</div></div>
         </div>
         <div class="kv-grid" id="detail"></div>
         <div id="ponr-wrap" style="margin-top:6px">
           <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
-            <span>Current SoC vs <b style="color:var(--red)">Sacred Hub-Return Reserve (PoNR)</b></span>
+            <span>Battery vs <b style="color:var(--red)">Safe Return-to-Charger Reserve</b></span>
             <span id="ponr-lbl">&ndash;</span>
           </div>
           <div class="ponr-bar"><div class="soc" id="ponr-soc"></div><div class="ponr-zone" id="ponr-min"></div></div>
         </div>
-        <div class="bayes-box">
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
-            <span>Learned Motor Drain <b style="color:var(--blue)">N(&mu;,&sigma;&sup2;)</b> vs <b style="color:var(--amber)">True Drain</b></span>
-            <span id="bayes-lbl">&ndash;</span>
-          </div>
-          <svg class="bayes-svg" id="bayes-svg" viewBox="0 0 320 60"></svg>
-        </div>
         <div style="display:flex;gap:6px;align-items:end;margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
-          <div><label for="fb-val">Set SoC %</label><input id="fb-val" value="8" style="width:54px"></div>
+          <div><label for="fb-val">Set %</label><input id="fb-val" value="14" style="width:54px"></div>
           <button id="fb" class="danger-btn">Force Low Battery</button>
           <button id="fb-top">Top Up 100%</button>
           <span class="sub" id="d-hint" style="margin-left:auto;font-size:10.5px">auto-tracking</span>
@@ -563,7 +562,7 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 
       <div class="subcard" style="flex:1;display:flex;flex-direction:column">
         <div class="card-h">
-          <h2>Battery-Aware Auction (EF + Risk + SoH + Temp)</h2>
+          <h2>Task Assignment Auction Bids</h2>
           <span class="sub" id="exp-sub">&ndash;</span>
         </div>
         <div id="exp-meta" class="sub" style="margin-bottom:4px"></div>
@@ -571,158 +570,64 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
       </div>
     </div>
 
-    <!-- TAB 2: Dedicated Battery Management System (BMS) & Microgrid Studio -->
-    <div class="tab-pane" id="pane-bms">
-      <div class="subcard">
-        <div class="card-h" style="margin-bottom:4px">
-          <h2>Fleet SoC Distribution (Anti-Herd Stagger)</h2>
-          <span class="sub" id="bms-sweet">&ndash;</span>
-        </div>
-        <div class="soc-bands" id="soc-bands"></div>
-        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
-            <span>Live 16S LiFePO4 <b style="color:var(--teal)">CC-CV Charge Curve (A)</b> &amp; <b style="color:var(--amber)">OCV (V)</b></span>
-            <span id="cccv-lbl">0–80% Fast CC &rarr; 80–100% CV Taper</span>
-          </div>
-          <svg class="chart-svg" id="ch-cccv" viewBox="0 0 340 96" style="height:96px"></svg>
-        </div>
-        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
-            <span>First-Principles Regen: <b style="color:var(--green)">Mast m&middot;g&middot;&Delta;h</b> vs <b style="color:var(--cyan)">Wheel &frac12;mv&sup2;</b></span>
-            <span id="regen-split-lbl">&ndash;</span>
-          </div>
-          <div class="kw-bar" style="height:8px;margin-top:4px;display:flex;background:#162033" id="regen-split-bar"></div>
-          <div class="sub" style="font-size:10px;margin-top:3px;line-height:1.35">At 2 m/s aisle speeds, flat stops yield tiny micro-pulses (~0.08 Wh, saving brake pads &amp; resistor heat), while lowering Tier-2/3 pallets recovers ~0.9–1.9 Wh of gravity potential!</div>
-        </div>
-      </div>
-
-      <div class="subcard">
-        <div class="card-h" style="margin-bottom:3px">
-          <h2>Smart Charging &amp; Microgrid Controls</h2>
-          <span class="sub" id="grid-tot-lbl">&ndash;</span>
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>Hub Microgrid Transformer Cap (Demand-Response)</span><b id="lbl-grid">52 kW / hub</b></div>
-          <input type="range" id="sl-grid" min="15" max="80" step="1" value="52">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>Opportunity Charge Cutoff (Skip Slow &gt;82% CV Taper)</span><b id="lbl-res">80% SoC</b></div>
-          <input type="range" id="sl-res" min="60" max="100" step="2" value="80">
-        </div>
-        <div class="switch-grid">
-          <button class="sw-btn on" id="sw-stagger"><span>Anti-Herd Stagger</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-regen"><span>Regen Brake &amp; Mast</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-wave"><span>Surge &ge;64% Undock</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-cccv2"><span>CC-CV &gt;80% Taper</span><b>ON</b></button>
-        </div>
-        <div class="hub-grid" id="bms-hub-grid" style="margin-top:8px"></div>
-      </div>
-    </div>
-
-    <!-- TAB 3: 30-Robot Electro-Thermal Pack Matrix -->
+    <!-- TAB 2: Clean 30-Robot Fleet Table -->
     <div class="tab-pane" id="pane-fleet">
       <div class="card-h" style="margin-bottom:4px">
-        <h2>30 LiFePO4 Mobile Manipulator Packs</h2>
+        <h2>30 Warehouse Robots</h2>
         <div class="seg">
-          <button id="sort-att" class="on">Low SoC First</button>
+          <button id="sort-att" class="on">Low Battery First</button>
           <button id="sort-id">By ID</button>
         </div>
       </div>
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>AMR</th><th>Hand</th><th>Mode</th><th class="num">SoC</th><th></th><th class="num">V / A</th><th class="num">Temp</th><th class="num">SoH</th><th>Order</th></tr>
+            <tr><th>Robot</th><th>Type</th><th>Status</th><th class="num">Battery</th><th></th><th>Order</th></tr>
           </thead>
           <tbody id="robots"></tbody>
         </table>
       </div>
     </div>
 
-    <!-- TAB 4: Plain-English Policy & Chaos Studio -->
-    <div class="tab-pane" id="pane-lab">
+    <!-- TAB 3: Live ROS 2 / Nav2 Proof & Simple Controls -->
+    <div class="tab-pane" id="pane-ros2">
       <div class="subcard">
-        <div class="guide-note">
-          <b>Battery-Aware Swarm Policy:</b> Compare <b>Split Conformal + Censored Residuals + BMS</b> against Gaussian, Fixed-Reserve, or Battery-Blind dispatch live!
+        <div class="card-h" style="margin-bottom:4px">
+          <h2>Live ROS 2 Humble &amp; Nav2 Proof</h2>
+          <span class="badge-pol" id="ros2-nodes-badge">Checking DDS&hellip;</span>
         </div>
-        <h2>Choose Battery Allocation Policy</h2>
+        <div class="sub" id="ros2-action-lbl" style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#5eead4;margin-bottom:4px">/robot_1..30/navigate_to_pose [nav2_msgs/action/NavigateToPose]</div>
+        <div class="proof-list" id="ros2-proof-list"></div>
+      </div>
+
+      <div class="subcard">
+        <h2>Dispatch Safety Mode</h2>
         <div class="preset-grid" style="margin-top:6px">
           <button class="preset-btn on" data-pol="flagship">
-            <b>1. Split Conformal + BMS (Best)</b>
-            <span>Distribution-free quantile + censored aborts, strict robot-only ECO, Kiva 1-way &amp; anti-herd BMS</span>
-          </button>
-          <button class="preset-btn" data-pol="risk_static">
-            <b>2. Parametric Gaussian Risk Gate</b>
-            <span>Normal–Normal Bayesian chance constraint without conformal heavy-tail quantile</span>
-          </button>
-          <button class="preset-btn" data-pol="fixed20">
-            <b>3. Legacy Fixed 20% Reserve</b>
-            <span>Flat 20% rule — over-reserves short Golden picks &amp; under-budgets cross-warehouse hauls</span>
+            <b>Battery-Aware Swarm (Safe)</b>
+            <span>Checks round-trip battery budget, hands off safely, &amp; prevents stranding</span>
           </button>
           <button class="preset-btn" data-pol="unaware">
-            <b>4. Battery-Blind Greedy (Unsafe)</b>
-            <span>Disables battery &amp; PoNR safety — watch AMRs strand at 0% SoC in warehouse aisles!</span>
+            <b>Battery-Blind Greedy (Unsafe)</b>
+            <span>Disables battery safety checks — watch robots strand at 0% in aisles</span>
           </button>
         </div>
-
         <div class="slider-row">
-          <div class="top"><span>Safety Risk Limit (&epsilon;) — lower = larger battery buffer</span><b id="lbl-eps">1.0%</b></div>
-          <input type="range" id="sl-eps" min="0.001" max="0.15" step="0.001" value="0.01">
+          <div class="top"><span>Order Arrival Pace</span><b id="lbl-rate">0.95 / sim-s</b></div>
+          <input type="range" id="sl-rate" min="0.20" max="2.20" step="0.05" value="0.95">
         </div>
-        <div class="slider-row">
-          <div class="top"><span>WMS Wave Order Pace</span><b id="lbl-rate">0.55 / sim-s</b></div>
-          <input type="range" id="sl-rate" min="0.20" max="2.20" step="0.05" value="0.55">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>Active Fast Chargers per Hub</span><b id="lbl-chg">10 stalls / hub</b></div>
-          <input type="range" id="sl-chg" min="2" max="12" step="1" value="10">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>Mid-Trip Payload/Voltage Surprises</span><b id="lbl-surp">22%</b></div>
-          <input type="range" id="sl-surp" min="0" max="1.0" step="0.05" value="0.22">
-        </div>
-
         <div class="switch-grid">
-          <button class="sw-btn on" id="sw-conformal"><span>Conformal Quantile</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-oneway"><span>Kiva 1-Way Aisles</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-learn"><span>Learn Motor Drain</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-queue"><span>Queue Next Job Early</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-relay"><span>Split Long Trips (Relay)</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-cccv"><span>CC-CV &gt;80% Taper</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-oneway"><span>One-Way Aisles</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-relay"><span>Relay Split</span><b>ON</b></button>
         </div>
       </div>
 
       <div class="subcard">
-        <div class="guide-note" style="border-left-color:var(--amber);background:rgba(245,158,11,0.08)">
-          <b>Hub Power Breakers &amp; Spills:</b> Trip any charging hub breaker below or trigger a microgrid cap / heatwave from the top bar to test swarm self-healing!
-        </div>
         <div class="card-h" style="margin-bottom:4px">
           <h2>Charging Hub Breakers (4 Hubs)</h2>
-          <button id="btn-clr-blk" style="padding:3px 8px;font-size:11px">Clear All Spills</button>
+          <button id="btn-clr-blk" style="padding:3px 8px;font-size:11px">Clear Obstacles</button>
         </div>
         <div class="hub-grid" id="hub-grid"></div>
-      </div>
-    </div>
-
-    <!-- TAB 5: Energy & BMS Analytics -->
-    <div class="tab-pane" id="pane-charts">
-      <div class="subcard">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <h2>30-AMR Power State Mix (Last 4 Min)</h2>
-          <span class="sub"><b style="color:var(--blue)">&#9632;</b> Drive/Pick <b style="color:var(--amber)">&#9632;</b> Carry <b style="color:var(--teal)">&#9632;</b> Charge <b style="color:var(--idle)">&#9632;</b> Idle</span>
-        </div>
-        <svg class="chart-svg" id="ch-states" viewBox="0 0 340 110"></svg>
-      </div>
-      <div class="subcard">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <h2>Mean Pack SoC % vs Microgrid Load (kW)</h2>
-          <span class="sub"><b style="color:var(--teal)">&mdash;</b> SoC % &nbsp; <b style="color:var(--amber)">&mdash;</b> Grid kW</span>
-        </div>
-        <svg class="chart-svg" id="ch-perf" viewBox="0 0 340 110"></svg>
-      </div>
-      <div class="subcard">
-        <h2>Energy Utilization &amp; Regenerative Recovery</h2>
-        <div class="ledger-bar" id="ledger-bar"></div>
-        <div id="ledger-txt" class="sub" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px"></div>
       </div>
     </div>
   </section>
@@ -745,7 +650,41 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 
   <section class="card bottom-card">
     <div class="card-h">
-      <h2>Live ROS 2 Event Stream (`/swarm_events`)</h2>
+      <div class="seg" id="log-mode">
+        <button data-lm="term" class="on">Live ROS 2 Terminal</button>
+        <button data-lm="events">Event Feed</button>
+      </div>
+      <span class="pill" id="term-status" style="font-size:10.5px;padding:2px 8px"><i></i><span>ROS 2 Humble DDS</span></span>
+    </div>
+
+    <div id="term-view" style="display:flex;flex:1;min-height:0;flex-direction:column;gap:6px">
+      <div class="ros-term-bar">
+        <div class="chips" id="term-filters">
+          <button data-tf="all" class="on">All</button>
+          <button data-tf="rosout">/rosout</button>
+          <button data-tf="dds_nav">Nav2 / Odom</button>
+          <button data-tf="dds_batt">BatteryState</button>
+          <button data-tf="dds_task">Tasks / Handoff</button>
+          <button data-tf="cli">CLI</button>
+        </div>
+        <div style="display:flex;gap:4px">
+          <button id="term-pause" style="font-size:10.5px;padding:2px 8px">Pause</button>
+          <button id="term-clear" style="font-size:10.5px;padding:2px 8px">Clear</button>
+        </div>
+      </div>
+      <div class="ros-term-cli">
+        <span class="prompt">ros2@humble:~$</span>
+        <button data-cli="nodes">ros2 node list</button>
+        <button data-cli="topics">ros2 topic list -t</button>
+        <button data-cli="actions">ros2 action list</button>
+        <button data-cli="odom">echo /robot_1/odom</button>
+        <button data-cli="battery">echo /robot_1/battery_state</button>
+        <button data-cli="nav2_goal">send Nav2 Goal</button>
+      </div>
+      <div class="ros-term" id="ros-term" role="log" aria-live="polite"></div>
+    </div>
+
+    <div id="ev-view" style="display:none;flex:1;min-height:0;flex-direction:column;gap:6px">
       <div class="chips" id="chips">
         <button data-k="assigned">&#9679; Assigned</button>
         <button data-k="eco">&#127807; Eco-Shift</button>
@@ -754,8 +693,8 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
         <button data-k="deferred">&#9680; Waiting</button>
         <button data-k="chaos">&#9889; Chaos</button>
       </div>
+      <div class="log" id="log" role="log" aria-live="polite"></div>
     </div>
-    <div class="log" id="log" role="log" aria-live="polite"></div>
   </section>
 </main>
 
@@ -1060,9 +999,8 @@ function draw3D(cur, nowSec) {
     });
     if (showStations || showBmsHud) {
       const hp = project3D(b.x, b.y - ph/2 - 13, 3);
-      const kwTxt = showBmsHud && hInfo.cap_kw ? ` · ${(hInfo.kw||0).toFixed(0)}/${hInfo.cap_kw.toFixed(0)}kW` : '';
-      drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||10})${kwTxt}`,
-        hp[0], hp[1], 9.5, off ? C.red : (hInfo.throttled ? '#fcd34d' : '#5eead4'), 'center', 700);
+      drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||10})`,
+        hp[0], hp[1], 9.5, off ? C.red : '#5eead4', 'center', 700);
     }
   });
 
@@ -1376,17 +1314,10 @@ function draw3D(cur, nowSec) {
           g.strokeStyle = C.fg; g.lineWidth = px(2.2);
           g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.75, radY * 1.75, 0, 0, Math.PI * 2); g.stroke();
           const lblP = project3D(rx, ry, 36);
-          const bmsSub = showBmsHud ? ` · ${(r.volt||52.4).toFixed(1)}V ${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(0)}A ${(r.temp||24).toFixed(0)}°C` : '';
-          drawLabel(`R${r.id} · ${Math.round(r.battery)}%${bmsSub}`, lblP[0], lblP[1], 10.8, C.fg, 'center', 700);
-        } else if (cam.zoom >= 1.9 && showBmsHud) {
-          // Close-up Macro Zoom LOD: crisp live cell telemetry right above each AMR!
-          const lblP = project3D(rx, ry, 30);
-          const macro = `R${r.id} · ${Math.round(r.battery)}% · ${(r.volt||52.4).toFixed(1)}V ${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(0)}A`;
-          drawLabel(macro, lblP[0], lblP[1], 9.4, r.cphase === 'REGEN' ? '#6ee7b7' : battCol(r.battery), 'center', 700);
-        } else if (showBmsHud) {
-          const lblP = project3D(rx, ry, 26);
-          const tag = r.cphase === 'REGEN' ? `R${r.id} ♻${Math.round(r.battery)}%` : `R${r.id}·${Math.round(r.battery)}%`;
-          drawLabel(tag, lblP[0], lblP[1], 8.6, r.cphase === 'REGEN' ? '#6ee7b7' : battCol(r.battery), 'center', 650);
+          drawLabel(`R${r.id} · ${Math.round(r.battery)}%`, lblP[0], lblP[1], 10.8, C.fg, 'center', 700);
+        } else if (showBmsHud || cam.zoom >= 1.9) {
+          const lblP = project3D(rx, ry, 28);
+          drawLabel(`R${r.id} · ${Math.round(r.battery)}%`, lblP[0], lblP[1], cam.zoom >= 1.9 ? 9.4 : 8.6, battCol(r.battery), 'center', 650);
         } else if (showStations) {
           const lblP = project3D(rx, ry, 25);
           drawLabel(`R${r.id}`, lblP[0], lblP[1], 9, C.mute, 'center');
@@ -1767,10 +1698,8 @@ window.addEventListener('mousemove', ev => {
   tip.style.top = Math.min(window.innerHeight - 120, ev.clientY + 14) + 'px';
   if (h.robot) {
     const r = h.robot;
-    tip.innerHTML = `<b>AMR R${r.id}</b> ${efBadge(r.ef)} &middot; ${stratBadge(r.strategy)}<br>` +
-      `SoC <b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> (PoNR &ge;${(r.ret_res||10).toFixed(0)}%) &middot; SoH <b>${(r.soh||100).toFixed(1)}%</b><br>` +
-      `BMS: <b>${(r.volt||52.4).toFixed(2)}V</b> &middot; <b>${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(1)}A</b> &middot; <b>${(r.temp||24).toFixed(1)}&deg;C</b>` +
-      (r.regen > 0 ? ` &middot; <span style="color:var(--green)">&#9851; ${r.regen.toFixed(1)}Wh</span>` : '');
+    tip.innerHTML = `<b>AMR R${r.id}</b> ${efBadge(r.ef)} &middot; ${STATE_LABEL[r.state] || r.state}<br>` +
+      `Battery: <b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> (Return min &ge;${(r.ret_res||10).toFixed(0)}%) &middot; ${(r.volt||52.4).toFixed(1)}V`;
   } else if (h.task) {
     const k = h.task;
     tip.innerHTML = `<b>Order T${k.id}</b> ${efBadge(k.ef)} &middot; ${k.status}<br>${esc((k.from_label||'') + (k.to_label ? ' → '+k.to_label : ''))}`;
@@ -1878,14 +1807,16 @@ document.querySelectorAll('.tabs button').forEach(b => {
   b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
+    if (b.dataset.tab === 'ros2') fetchRos2Proof();
   };
 });
 
-$('btn-guide').onclick = () => {
-  const st = $('story-strip');
-  const hidden = st.classList.toggle('hidden');
-  $('btn-guide').classList.toggle('on', !hidden);
-};
+if ($('btn-guide') && $('story-strip')) {
+  $('btn-guide').onclick = () => {
+    const hidden = $('story-strip').classList.toggle('hidden');
+    $('btn-guide').classList.toggle('on', !hidden);
+  };
+}
 
 document.querySelectorAll('#cam-drag-mode button').forEach(b => {
   b.onclick = () => {
@@ -2000,36 +1931,22 @@ const POLICY_PRESETS = {
 document.querySelectorAll('[data-pol]').forEach(b => {
   b.onclick = () => { const p = POLICY_PRESETS[b.dataset.pol]; if (p) post('/api/control', {op:'config', patch:p.patch, label:p.label}); };
 });
-$('sl-eps').onchange = e => post('/api/control', {op:'config', patch:{risk_epsilon:+e.target.value, battery_aware:1}, label:`Safety risk limit ε -> ${(+e.target.value*100).toFixed(1)}%`});
-$('sl-eps').oninput = e => $('lbl-eps').textContent = `${(+e.target.value*100).toFixed(1)}%`;
-$('sl-rate').onchange = e => post('/api/control', {op:'config', auto_rate:+e.target.value, label:`WMS order pace -> ${(+e.target.value).toFixed(2)}/s`});
-$('sl-rate').oninput = e => $('lbl-rate').textContent = `${(+e.target.value).toFixed(2)} / sim-s`;
-$('sl-chg').onchange = e => post('/api/control', {op:'config', patch:{chargers_per_base:+e.target.value}, label:`Fast chargers -> ${e.target.value}/hub`});
-$('sl-chg').oninput = e => $('lbl-chg').textContent = `${e.target.value} stalls / hub`;
-$('sl-surp').onchange = e => post('/api/control', {op:'config', patch:{surprise_rate:+e.target.value}, label:`Mid-trip surprise anomaly rate -> ${Math.round(+e.target.value*100)}%`});
-$('sl-surp').oninput = e => $('lbl-surp').textContent = `${Math.round(+e.target.value*100)}%`;
-$('sl-grid').onchange = e => post('/api/control', {op:'config', patch:{grid_power_kw:+e.target.value}, label:`Hub microgrid cap -> ${e.target.value} kW/hub`});
-$('sl-grid').oninput = e => $('lbl-grid').textContent = `${e.target.value} kW / hub`;
-$('sl-res').onchange = e => post('/api/control', {op:'config', patch:{resume_charge:+e.target.value}, label:`Opportunity charge cutoff -> ${e.target.value}% SoC`});
-$('sl-res').oninput = e => $('lbl-res').textContent = `${e.target.value}% SoC`;
+if ($('sl-rate')) {
+  $('sl-rate').onchange = e => post('/api/control', {op:'config', auto_rate:+e.target.value, label:`Order pace -> ${(+e.target.value).toFixed(2)}/s`});
+  $('sl-rate').oninput = e => { if ($('lbl-rate')) $('lbl-rate').textContent = `${(+e.target.value).toFixed(2)} / sim-s`; };
+}
 
 function wireSwitch(id, key, name, onVal = 1) {
-  $(id).onclick = () => {
+  const el = $(id);
+  if (!el) return;
+  el.onclick = () => {
     const curCfg = (S.runtime && S.runtime.cfg) || {};
     const nxt = (curCfg[key] ?? onVal) > 0 ? 0 : onVal;
     post('/api/control', {op:'config', patch:{[key]: nxt}, label:`${name}: ${nxt > 0 ? 'ON' : 'OFF'}`});
   };
 }
-wireSwitch('sw-conformal', 'risk_method', 'Split Conformal Quantile Gate');
-wireSwitch('sw-oneway', 'one_way_aisles', 'Kiva One-Way Rack Aisles');
-wireSwitch('sw-learn', 'learn_drain', 'Learn Motor Drain');
-wireSwitch('sw-queue', 'queue_ahead', 'Queue Next Job Early');
-wireSwitch('sw-relay', 'relay_split', 'Split Long Trips');
-wireSwitch('sw-cccv', 'cc_cv_charge', 'CC-CV >80% Taper');
-wireSwitch('sw-cccv2', 'cc_cv_charge', 'CC-CV >80% Taper');
-wireSwitch('sw-stagger', 'stagger_charge', 'Anti-Herd Staggered Charging');
-wireSwitch('sw-regen', 'regen_eff', 'Regenerative Braking & Mast Recovery', 0.30);
-wireSwitch('sw-wave', 'peak_wave_discharge', 'Surge >=64% Opportunity Undock');
+wireSwitch('sw-oneway', 'one_way_aisles', 'One-Way Rack Aisles');
+wireSwitch('sw-relay', 'relay_split', 'Relay Split');
 
 function updateHint() {
   const k = $('f-kind').value || 'transport';
@@ -2073,83 +1990,147 @@ function spark(svg, vals, col) {
   svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/>`;
 }
 
-function renderBayesCurve(r) {
-  const svg = $('bayes-svg'), lbl = $('bayes-lbl');
-  if (!r) { svg.innerHTML = ''; lbl.textContent = '–'; return; }
-  const minX = 0.85, maxX = 1.50, Wv = 320, Hv = 60;
-  const xOf = v => ((v - minX) / (maxX - minX)) * (Wv - 24) + 12;
-  const gauss = (x, mu, sd) => Math.exp(-0.5 * Math.pow((x - mu) / Math.max(sd, 0.018), 2)) / Math.max(sd, 0.018);
-  const priorMu = 1.15, priorSd = 0.087;
-  const postMu = r.drain_n ? r.drain_est : priorMu;
-  const postSd = Math.max(0.018, r.drain_sd || priorSd);
-  const xs = Array.from({length: 75}, (_, i) => minX + (maxX - minX) * (i / 74));
-  const pVals = xs.map(x => gauss(x, priorMu, priorSd));
-  const qVals = xs.map(x => gauss(x, postMu, postSd));
-  const peak = Math.max(...pVals, ...qVals, 1);
-  const yOf = y => Hv - 12 - (y / peak) * (Hv - 18);
-  const priorPts = xs.map((x, i) => `${xOf(x).toFixed(1)},${yOf(pVals[i]).toFixed(1)}`).join(' ');
-  const postPts = xs.map((x, i) => `${xOf(x).toFixed(1)},${yOf(qVals[i]).toFixed(1)}`).join(' ');
-  const trueX = xOf(Math.max(minX, Math.min(maxX, r.drain)));
-  lbl.textContent = r.drain_n ? `learned ${postMu.toFixed(2)}× ±${postSd.toFixed(2)} (${r.drain_n} jobs)` : 'prior 1.15× (learning…)';
-  svg.innerHTML = `
-    <line x1="12" y1="${Hv - 12}" x2="${Wv - 12}" y2="${Hv - 12}" stroke="#263249"/>
-    ${[0.9, 1.0, 1.15, 1.3, 1.45].map(v => `<text x="${xOf(v).toFixed(1)}" y="${Hv - 2}" font-size="8.5" fill="#64748b" text-anchor="middle">${v}×</text>`).join('')}
-    <polyline points="${priorPts}" fill="none" stroke="#64748b" stroke-width="1.1" stroke-dasharray="3 3"/>
-    <polygon points="${xOf(minX)},${Hv - 12} ${postPts} ${xOf(maxX)},${Hv - 12}" fill="rgba(77,163,255,0.22)"/>
-    <polyline points="${postPts}" fill="none" stroke="#4da3ff" stroke-width="1.8"/>
-    <line x1="${trueX.toFixed(1)}" y1="4" x2="${trueX.toFixed(1)}" y2="${Hv - 12}" stroke="#f59e0b" stroke-width="2"/>
-    <circle cx="${trueX.toFixed(1)}" cy="6" r="3" fill="#f59e0b"/>
-  `;
-}
+function renderBayesCurve(_r) {}
 
 function renderExplanation() {
   const meta = $('exp-meta'), box = $('exp-list'), sub = $('exp-sub');
+  if (!meta || !box || !sub) return;
   if (!explainData) {
-    sub.textContent = 'waiting for first order…';
-    meta.textContent = 'Auction breakdown loads automatically as orders are assigned.';
+    sub.textContent = 'waiting for order…';
+    meta.textContent = 'Auction bids appear automatically when orders are assigned.';
     box.innerHTML = ''; return;
   }
   const ex = explainData;
-  const gateTag = ex.gate_mode === 'conformal'
-    ? `<span style="color:var(--teal)">Conformal q=+${(ex.conformal_q||0).toFixed(2)} (n=${ex.conformal_n||0})</span>`
-    : ex.gate_mode === 'chance_constrained'
-    ? `<span style="color:var(--blue)">Gaussian z=${(ex.z_value||2.33).toFixed(2)}</span>`
-    : esc(ex.gate_mode || '');
-  sub.innerHTML = `Order T${ex.task_id} &middot; ${gateTag}`;
-  const partStr = ex.part_type ? `${PART_NAME[ex.part_type] || ex.part_type} (Tier ${ex.shelf_tier || 1})` : (KLABEL[ex.kind] || ex.kind);
-  const efStr = ex.ef_required ? `Requires ${efBadge(ex.ef_required)}` : '';
+  sub.textContent = `Order T${ex.task_id}`;
+  const partStr = ex.part_type ? `${PART_NAME[ex.part_type] || ex.part_type}` : (KLABEL[ex.kind] || ex.kind);
+  const efStr = ex.ef_required ? `${efBadge(ex.ef_required)}` : '';
   meta.innerHTML = `<b>${esc(partStr)}</b> ${efStr} &middot; ${esc((ex.from_label||'') + (ex.to_label ? ' → '+ex.to_label : ''))}`;
 
   const cands = ex.candidates || [];
   const maxBid = Math.max(100, ...cands.filter(c => c.bid != null).map(c => c.bid));
   const badge = c => {
-    const bh = (c.backhaul_bonus || 0) >= 15 ? ' 🔗' : '';
-    if (c.reason === 'winner') return `<span class="rtag win">WINNER${bh}</span>`;
-    if (c.reason === 'queued_winner') return `<span class="rtag win">BACKHAUL NEXT</span>`;
-    if (c.reason === 'eco_eligible') return `<span class="rtag ok">🌿 ECO ${c.bid.toFixed(0)}</span>`;
-    if (c.eligible) return `<span class="rtag ok">BID ${c.bid.toFixed(0)}${bh}</span>`;
-    if (c.reason === 'ef_mismatch') return `<span class="rtag ef">WRONG HAND</span>`;
+    if (c.reason === 'winner') return '<span class="rtag win">ASSIGNED</span>';
+    if (c.reason === 'queued_winner') return '<span class="rtag win">NEXT UP</span>';
+    if (c.eligible) return `<span class="rtag ok">BID ${c.bid.toFixed(0)}</span>`;
+    if (c.reason === 'ef_mismatch') return '<span class="rtag ef">WRONG TYPE</span>';
     if (c.reason === 'risk_gate' || c.reason === 'reserve_gate') return '<span class="rtag rej">LOW BATTERY</span>';
-    if (c.reason === 'retry_guard') return '<span class="rtag rej">RETRY GUARD</span>';
+    if (c.reason === 'retry_guard') return '<span class="rtag rej">SKIPPED</span>';
     return `<span class="rtag wait">${c.reason === 'charging' ? 'CHARGING' : 'BUSY'}</span>`;
   };
 
   box.innerHTML = cands.slice(0, 14).map(c => {
     const isWin = c.reason === 'winner' || c.reason === 'queued_winner';
-    const bhTxt = (c.backhaul_bonus || 0) >= 10 ? ` · <b style="color:var(--teal)">-${c.backhaul_bonus.toFixed(0)} backhaul</b>` : '';
     const mid = (c.eligible && c.bid != null)
-      ? `<div><div class="bid-bar">
-          <i style="width:${(c.dist_cost/maxBid*100).toFixed(1)}%;background:#4da3ff"></i>
-          <i style="width:${(c.lead_cost/maxBid*100).toFixed(1)}%;background:#38bdf8"></i>
-          <i style="width:${(c.energy_cost/maxBid*100).toFixed(1)}%;background:#2dd4bf"></i>
-          <i style="width:${(c.workload_cost/maxBid*100).toFixed(1)}%;background:#c084fc"></i>
-        </div><div class="sub" style="font-size:10px;margin-top:1px">SoC ${c.battery}% · needs ${c.planned_need}%${bhTxt}</div></div>`
-      : `<div class="sub" style="font-size:10.5px">${c.reason === 'ef_mismatch' ? `Has ${EF_SHORT[c.ef_type]||'ANY'}, needs ${EF_SHORT[ex.ef_required]}` : `SoC ${c.battery}% · ${c.state}`}</div>`;
+      ? `<div><div class="bid-bar"><i style="width:${(c.dist_cost/maxBid*100).toFixed(1)}%;background:#4da3ff"></i><i style="width:${(c.energy_cost/maxBid*100).toFixed(1)}%;background:#2dd4bf"></i></div><div class="sub" style="font-size:10px;margin-top:1px">Battery ${c.battery}% · needs ~${c.planned_need}%</div></div>`
+      : `<div class="sub" style="font-size:10.5px">${c.reason === 'ef_mismatch' ? `Needs ${EF_SHORT[ex.ef_required]}` : `Battery ${c.battery}% · ${c.state}`}</div>`;
     return `<div class="bid-row ${isWin ? 'win' : ''}" data-r="${c.robot_id}">
       <span><b>R${c.robot_id}</b> ${efBadge(c.ef_type)}</span>${mid}${badge(c)}
     </div>`;
   }).join('');
 }
+
+async function fetchRos2Proof() {
+  try {
+    const d = await fetch('/api/ros2_proof', {cache:'no-store'}).then(r => r.json());
+    if (!d || !d.ok) return;
+    if ($('ros2-nodes-badge')) {
+      $('ros2-nodes-badge').textContent = `${d.nodes_count || 0} ROS 2 Nodes Live`;
+    }
+    if ($('ros2-action-lbl') && d.nav2_action) {
+      $('ros2-action-lbl').textContent = `Nav2 Action: ${d.nav2_action}`;
+    }
+    const list = $('ros2-proof-list');
+    if (list && Array.isArray(d.topics)) {
+      list.innerHTML = d.topics.map(t => `
+        <div class="proof-row">
+          <div class="pr-top">
+            <span class="pr-topic">${esc(t.topic)} <span style="color:var(--faint);font-weight:400">[${esc(t.type)}]</span></span>
+            <span class="pr-hz">${t.hz > 0 ? t.hz.toFixed(1) + ' Hz' : (t.count > 0 ? 'Latched' : 'Waiting')} (${t.count})</span>
+          </div>
+          <div class="pr-sample">${esc(t.sample)}</div>
+        </div>
+      `).join('');
+    }
+  } catch (_) {}
+}
+setInterval(() => {
+  if ($('pane-ros2') && $('pane-ros2').classList.contains('on')) fetchRos2Proof();
+}, 2000);
+
+/* ---------- Live ROS 2 Terminal Feed & CLI ---------- */
+let termSeq = 0, termFilter = 'all', termPaused = false, termBusy = false;
+const termRows = [];
+
+function renderRosTerm() {
+  const box = $('ros-term');
+  if (!box) return;
+  const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 36;
+  const shown = termFilter === 'all' ? termRows : termRows.filter(x => x.cat === termFilter);
+  box.innerHTML = shown.slice(-180).map(ln => {
+    const meta = ln.cat === 'cli' ? '' : `<span class="rt-node">[${esc(ln.node)}]</span><span class="rt-topic">${esc(ln.topic)}</span>`;
+    return `<div class="rt-line ${esc(ln.level)}"><span class="rt-ts">${esc(ln.t)}</span><span class="rt-lvl ${esc(ln.level)}">[${esc(ln.level)}]</span>${meta}<span class="rt-msg">${esc(ln.text)}</span></div>`;
+  }).join('');
+  if (nearBottom || shown.length <= 12) box.scrollTop = box.scrollHeight;
+}
+
+async function pollRosTerminal() {
+  if (termPaused || termBusy) return;
+  termBusy = true;
+  try {
+    const d = await fetch(`/api/ros2_terminal?since=${termSeq}`, {cache:'no-store'}).then(r => r.json());
+    if (d && d.ok) {
+      if (typeof d.seq === 'number') termSeq = d.seq;
+      if (Array.isArray(d.lines) && d.lines.length) {
+        for (const ln of d.lines) termRows.push(ln);
+        while (termRows.length > 260) termRows.shift();
+        renderRosTerm();
+      }
+    }
+  } catch (_) {} finally {
+    termBusy = false;
+  }
+}
+pollRosTerminal();
+setInterval(pollRosTerminal, 650);
+
+document.querySelectorAll('#log-mode button').forEach(b => {
+  b.onclick = () => {
+    const mode = b.dataset.lm;
+    document.querySelectorAll('#log-mode button').forEach(x => x.classList.toggle('on', x === b));
+    if ($('term-view')) $('term-view').style.display = mode === 'term' ? 'flex' : 'none';
+    if ($('ev-view')) $('ev-view').style.display = mode === 'events' ? 'flex' : 'none';
+  };
+});
+document.querySelectorAll('#term-filters button').forEach(b => {
+  b.onclick = () => {
+    termFilter = b.dataset.tf;
+    document.querySelectorAll('#term-filters button').forEach(x => x.classList.toggle('on', x === b));
+    renderRosTerm();
+  };
+});
+if ($('term-pause')) {
+  $('term-pause').onclick = () => {
+    termPaused = !termPaused;
+    $('term-pause').classList.toggle('on', termPaused);
+    $('term-pause').textContent = termPaused ? 'Resume' : 'Pause';
+  };
+}
+if ($('term-clear')) {
+  $('term-clear').onclick = () => { termRows.length = 0; renderRosTerm(); };
+}
+document.querySelectorAll('[data-cli]').forEach(b => {
+  b.onclick = async () => {
+    const orig = b.textContent;
+    b.disabled = true; b.textContent = 'running…';
+    if (termPaused) {
+      termPaused = false;
+      if ($('term-pause')) { $('term-pause').classList.remove('on'); $('term-pause').textContent = 'Pause'; }
+    }
+    try { await post('/api/ros2_cli', {cmd: b.dataset.cli}); } catch (_) {}
+    b.disabled = false; b.textContent = orig;
+    await pollRosTerminal();
+  };
+});
 $('exp-list').onclick = e => { const r = e.target.closest('[data-r]'); if (r) pinRobot(+r.dataset.r); };
 
 function renderPipeline(fac) {
@@ -2178,106 +2159,8 @@ function renderPipeline(fac) {
     </div>`;
 }
 
-function renderBmsLab(bms, R, B, cfg) {
-  const bands = (bms && bms.soc_bands) || [0, 0, 0, 0];
-  $('bms-sweet').innerHTML = `<b style="color:var(--green)">${bms ? bms.sweet_spot_pct : 100}%</b> in 20–82% sweet spot`;
-  $('soc-bands').innerHTML = `
-    <div class="soc-band" style="border-color:rgba(248,113,113,0.4)"><b style="color:var(--red)">${bands[0]}</b>&lt;20% Crit</div>
-    <div class="soc-band" style="border-color:rgba(245,158,11,0.4)"><b style="color:var(--amber)">${bands[1]}</b>20–40% Low</div>
-    <div class="soc-band" style="border-color:rgba(52,211,153,0.45)"><b style="color:var(--green)">${bands[2]}</b>40–82% Opt</div>
-    <div class="soc-band" style="border-color:rgba(56,189,248,0.4)"><b style="color:var(--cyan)">${bands[3]}</b>&gt;82% CV</div>
-  `;
-
-  // Live CC-CV Charge & OCV Curve with active docked AMRs plotted along 0..100% SoC!
-  const svg = $('ch-cccv');
-  if (svg) {
-    const Wv = 340, Hv = 96, px0 = 16, px1 = Wv - 14, py0 = 10, py1 = Hv - 16;
-    const xOf = s => px0 + (s / 100) * (px1 - px0);
-    const cccvOn = (cfg.cc_cv_charge ?? 1) > 0;
-    const iPts = [], vPts = [];
-    for (let s = 0; s <= 100; s += 2) {
-      const taper = (cccvOn && s > 80) ? Math.max(0.22, 1.0 - 0.78 * ((s - 80) / 20)) : 1.0;
-      const yI = py1 - taper * (py1 - py0 - 6);
-      const ocv = s < 10 ? 44.8 + 0.48*s : s < 20 ? 49.6 + 0.16*(s-10) : s <= 85 ? 51.2 + 0.028*(s-20) : 53.02 + 0.252*(s-85);
-      const yV = py1 - ((ocv - 44.5) / 13.0) * (py1 - py0 - 6);
-      iPts.push(`${xOf(s).toFixed(1)},${yI.toFixed(1)}`);
-      vPts.push(`${xOf(s).toFixed(1)},${yV.toFixed(1)}`);
-    }
-    const cutX = xOf(cfg.resume_charge || 80);
-    const chgDots = (R || []).filter(r => r.state === 'CHARGING').map(r => {
-      const s = Math.max(0, Math.min(100, r.battery));
-      const taper = (cccvOn && s > 80) ? Math.max(0.22, 1.0 - 0.78 * ((s - 80) / 20)) : 1.0;
-      const thr = r.cphase === 'GRID_LIMIT' ? 0.55 : 1.0;
-      const cy = py1 - taper * thr * (py1 - py0 - 6);
-      return `<circle cx="${xOf(s).toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${r.cphase === 'GRID_LIMIT' ? '#fbbf24' : '#2dd4bf'}" stroke="#080c14" stroke-width="1.2"/>`;
-    }).join('');
-    svg.innerHTML = `
-      <rect x="${xOf(20)}" y="${py0}" width="${xOf(80)-xOf(20)}" height="${py1-py0}" fill="rgba(52,211,153,0.07)"/>
-      <line x1="${cutX.toFixed(1)}" y1="${py0}" x2="${cutX.toFixed(1)}" y2="${py1}" stroke="#38bdf8" stroke-dasharray="3 3"/>
-      <polyline points="${vPts.join(' ')}" fill="none" stroke="#f59e0b" stroke-width="1.4" opacity="0.85"/>
-      <polyline points="${iPts.join(' ')}" fill="none" stroke="#2dd4bf" stroke-width="2.0"/>
-      ${chgDots}
-      ${[0, 20, 40, 60, 80, 100].map(s => `<text x="${xOf(s).toFixed(1)}" y="${Hv-3}" font-size="8.5" fill="#64748b" text-anchor="middle">${s}%</text>`).join('')}
-    `;
-  }
-
-  // First-Principles Regen Split: Mast Gravity (m*g*dh) vs Low-Speed Wheel Braking (0.5*m*v^2)
-  const mastWh = bms ? (bms.mast_regen_wh || 0) : 0;
-  const wheelWh = bms ? (bms.wheel_regen_wh || 0) : 0;
-  const totReg = Math.max(0.001, mastWh + wheelWh);
-  const mastPct = (mastWh + wheelWh) > 0.01 ? Math.round((mastWh / totReg) * 100) : 84;
-  const wheelPct = 100 - mastPct;
-  const regSplitLbl = $('regen-split-lbl'), regSplitBar = $('regen-split-bar');
-  if (regSplitLbl && regSplitBar) {
-    regSplitLbl.innerHTML = `<b style="color:var(--green)">${mastWh.toFixed(2)} Wh</b> mast (${mastPct}%) &middot; <b style="color:var(--cyan)">${wheelWh.toFixed(2)} Wh</b> wheel (${wheelPct}%)`;
-    regSplitBar.innerHTML = `<i style="width:${mastPct}%;background:var(--green)"></i><i style="width:${wheelPct}%;background:var(--cyan)"></i>`;
-  }
-
-  // 4-Hub Microgrid Load Balancer Cards
-  const hubs = (bms && bms.hubs) || [];
-  $('grid-tot-lbl').innerHTML = bms ? `<b>${bms.grid_kw.toFixed(1)}</b> / ${bms.grid_cap_kw.toFixed(0)} kW` : '–';
-  $('bms-hub-grid').innerHTML = B.map(b => {
-    const h = hubs.find(x => x.id === b.id) || {kw:0, cap_kw:52, cc:0, cv:0, throttled:0};
-    const pct = h.cap_kw > 0 ? Math.min(100, (h.kw / h.cap_kw) * 100) : 0;
-    return `<div class="hub-card ${b.disabled ? 'off' : ''}">
-      <div style="display:flex;justify-content:space-between"><b>Hub ${b.id+1}</b><span class="${b.disabled ? 'crit' : (h.throttled ? 'warn' : 'good')}">${b.disabled ? 'OFFLINE' : `${h.kw.toFixed(1)} / ${h.cap_kw.toFixed(0)} kW`}</span></div>
-      <div class="kw-bar"><i style="width:${pct.toFixed(1)}%;background:${h.throttled ? 'var(--amber)' : 'var(--teal)'}"></i></div>
-      <div class="sub" style="font-size:10px">${h.cc} Fast CC &middot; ${h.cv} CV Taper${h.throttled ? ` &middot; <b class="warn">${h.throttled} grid-capped</b>` : ''}</div>
-    </div>`;
-  }).join('');
-}
-
-function renderAnalytics(hist, ledger, bms) {
-  if (hist && hist.length >= 2) {
-    const Wv = 340, Hv = 110, pad = 8, n = hist.length;
-    const xAt = i => pad + (i / (n - 1)) * (Wv - 2 * pad);
-    const tot = Math.max(1, (S.robots || []).length || 30);
-    const layers = [
-      {key:'working', col:'rgba(77,163,255,0.65)'},
-      {key:'carrying', col:'rgba(245,158,11,0.68)'},
-      {key:'charging', col:'rgba(45,212,191,0.58)'},
-      {key:'idle', col:'rgba(125,140,163,0.32)'},
-    ];
-    const base = new Array(n).fill(0);
-    let polys = '';
-    layers.forEach(L => {
-      const top = hist.map((h, i) => base[i] + (h[L.key] || 0));
-      const ptsTop = top.map((v, i) => `${xAt(i).toFixed(1)},${(Hv - pad - (v / tot) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-      const ptsBot = base.map((v, i) => `${xAt(n - 1 - i).toFixed(1)},${(Hv - pad - (base[n - 1 - i] / tot) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-      polys += `<polygon points="${ptsTop} ${ptsBot}" fill="${L.col}"/>`;
-      for (let i = 0; i < n; i++) base[i] = top[i];
-    });
-    $('ch-states').innerHTML = polys;
-    const maxKw = Math.max(40, ...hist.map(h => h.grid_kw || 0));
-    const socPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.battery || 0) / 100) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-    const kwPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.grid_kw || 0) / maxKw) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-    $('ch-perf').innerHTML = `<polyline points="${kwPts}" fill="none" stroke="#f59e0b" stroke-width="1.6"/><polyline points="${socPts}" fill="none" stroke="#2dd4bf" stroke-width="2"/>`;
-  }
-  const w = ledger.work || 0, c = ledger.carry || 0, d = ledger.drive || 0, sum = w + c + d || 1;
-  const regWh = bms ? (bms.regen_wh || 0) : 0;
-  $('ledger-bar').innerHTML = `<i style="width:${(w/sum*100).toFixed(1)}%;background:var(--blue)"></i><i style="width:${(c/sum*100).toFixed(1)}%;background:var(--amber)"></i><i style="width:${(d/sum*100).toFixed(1)}%;background:var(--teal)"></i>`;
-  $('ledger-txt').innerHTML = `<span><b style="color:var(--blue)">Arm Lift:</b> ${(w/sum*100).toFixed(0)}%</span><span><b style="color:var(--amber)">Loaded Carry:</b> ${(c/sum*100).toFixed(0)}%</span><span><b style="color:var(--teal)">Empty Drive:</b> ${(d/sum*100).toFixed(0)}%</span><span><b style="color:var(--green)">&#9851; Regen:</b> ${regWh.toFixed(1)} Wh</span>`;
-}
+function renderBmsLab(_bms, _R, _B, _cfg) {}
+function renderAnalytics(_hist, _ledger, _bms) {}
 
 /* ---------- UI Sync ---------- */
 function syncRows(tbody, items, key, htmlFn, clsFn) {
@@ -2321,101 +2204,50 @@ function renderUI() {
   renderPipeline(fac);
   renderBmsLab(bms, R, B, cfg);
 
-  const confActive = (cfg.risk_method ?? 1) >= 0.5 && cfg.battery_aware > 0 && cfg.risk_epsilon > 0;
-  const polTxt = cfg.battery_aware === 0 ? 'Battery-Blind Greedy (Unsafe)'
-               : cfg.risk_epsilon === 0 ? `Fixed ${cfg.reserve ?? 20}% Reserve`
-               : `${confActive ? 'Conformal' : 'Gaussian'} ε=${((cfg.risk_epsilon ?? 0.01)*100).toFixed(1)}% · 48V LiFePO4 BMS`;
-  $('pol-badge').textContent = polTxt;
+  const awareOn = (cfg.battery_aware ?? 1) > 0;
+  if ($('pol-badge')) {
+    $('pol-badge').textContent = awareOn ? 'Battery-Aware Safety: ON' : 'Battery-Blind (Safety OFF)';
+  }
 
   const blkCount = (cur.blockades || WH.blockades || []).length;
-  $('hud-blk').innerHTML = `<b>${blkCount}</b> Blockade${blkCount === 1 ? '' : 's'}`;
+  if ($('hud-blk')) $('hud-blk').innerHTML = `<b>${blkCount}</b> Obstacle${blkCount === 1 ? '' : 's'}`;
 
   const lost = R.filter(r => r.state === 'DEAD').length,
-        charging = R.filter(r => r.state === 'CHARGING' || r.state === 'RETURNING').length,
+        charging = R.filter(r => r.state === 'CHARGING').length,
+        returning = R.filter(r => r.state === 'RETURNING' || r.state === 'HANDOFF_WAIT').length,
         busy = R.filter(r => ACTIVE.has(r.state)).length;
   const minB = R.length ? Math.min(...R.filter(r => r.state !== 'DEAD').map(r => r.battery)) : 0;
 
-  const storedKwh = bms ? bms.stored_kwh.toFixed(1) : '0.0';
-  const capKwh = bms ? bms.capacity_kwh.toFixed(1) : '45.0';
-  const sweetPct = bms ? bms.sweet_spot_pct : 100;
-  setKpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}% <span class="sub">${storedKwh} kWh</span>`,
-    `min ${isFinite(minB) ? minB.toFixed(0) : '–'}% &middot; <span class="good">${sweetPct}% opt window</span> &middot; /${capKwh}kWh`);
+  setKpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}%`,
+    `Lowest robot: <b>${isFinite(minB) ? minB.toFixed(0) : '–'}%</b> &middot; Auto-charging active`);
 
-  const whOrd = bms && bms.wh_per_order > 0 ? `${bms.wh_per_order.toFixed(1)} <span class="sub">Wh/ord</span>` : `${(bms ? bms.wh_used : 0).toFixed(0)} <span class="sub">Wh</span>`;
-  const regWh = bms ? bms.regen_wh : 0, mastWh = bms ? (bms.mast_regen_wh || 0) : 0, wheelWh = bms ? (bms.wheel_regen_wh || 0) : 0;
-  setKpi('k-eff', whOrd,
-    `<span class="good">&#9851; ${regWh.toFixed(1)}Wh</span> (${mastWh.toFixed(1)} mast + ${wheelWh.toFixed(1)} wheel) &middot; ${fac ? (fac.loaded_util_pct || 68) : 68}% load`);
+  setKpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`,
+    (lost ? `<span class="crit">${lost} depleted</span>` : `<span class="good">0 depleted</span>`) +
+    ` &middot; ${busy} working &middot; ${charging} charging`, lost > 0);
 
-  const gridKw = bms ? bms.grid_kw : 0, gridCap = bms ? bms.grid_cap_kw : 208;
-  const hubsInfo = (bms && bms.hubs) || [];
-  setKpi('k-hubs', `${gridKw.toFixed(1)}<span class="sub"> / ${gridCap.toFixed(0)} kW</span>`,
-    B.map(b => {
-      const hi = hubsInfo.find(x => x.id === b.id) || {kw:0};
-      return `<span class="${b.disabled ? 'crit' : 'good'}">H${b.id+1}:${b.disabled ? 'OFF' : hi.kw.toFixed(0)+'kW'}</span>`;
-    }).join(' · '),
+  setKpi('k-done', `${st.completed ?? 0} <span class="sub">done</span>`,
+    `${st.assembled ?? 0} packed &middot; ${T.length} open &middot; ${st.handoffs ?? 0} handoffs`);
+
+  const onlineHubs = B.filter(b => !b.disabled).length;
+  setKpi('k-hubs', `${onlineHubs}<span class="sub"> / ${B.length} hubs</span>`,
+    B.map(b => `<span class="${b.disabled ? 'crit' : 'good'}">H${b.id+1}:${b.disabled ? 'OFF' : (b.charging_count||0)+' chg'}</span>`).join(' · ') +
+    (returning ? ` &middot; ${returning} inbound` : ''),
     B.some(b => b.disabled));
 
-  const ecoN = bms ? (bms.eco_active || 0) : 0, sprN = bms ? (bms.sprint_active || 0) : 0;
-  setKpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`,
-    (lost ? `<span class="crit">${lost} dead</span>` : `<span class="good">0 dead</span>`) +
-    ` &middot; ${ecoN}&#127807; eco &middot; ${sprN}&#9889; &middot; ${st.handoffs ?? 0}&#127384;`, lost > 0);
-
-  const meanT = bms ? bms.mean_temp : 24, maxT = bms ? bms.max_temp : 25, meanSoh = bms ? bms.mean_soh : 96;
-  const hotN = bms ? (bms.hot_packs || 0) : 0;
-  setKpi('k-temp', `${meanT.toFixed(1)}&deg;C <span class="sub">${meanSoh.toFixed(1)}% SoH</span>`,
-    `max ${maxT.toFixed(1)}&deg;C` + (hotN ? ` &middot; <span class="warn">${hotN} warm derating</span>` : ` &middot; ${charging} docking/chg`),
-    maxT >= (cfg.thermal_limit || 42));
-
-  const ordKwh = bms && bms.orders_per_kwh > 0 ? `${bms.orders_per_kwh.toFixed(0)} <span class="sub">ord/kWh</span>` : `${st.completed ?? 0} <span class="sub">done</span>`;
-  const bhCount = fac ? (fac.backhaul_count || 0) : 0;
-  setKpi('k-done', ordKwh, `${st.completed ?? 0} done &middot; ${st.assembled ?? 0} pkd &middot; ${bhCount}&#128279; backhauls`);
-
-  // Update Plain-English Live Story Strip Counters
-  if ($('st-live-1')) {
-    const cq = bms && bms.conformal_q != null ? `q=+${bms.conformal_q.toFixed(2)} (${bms.conformal_n} samples, ${bms.conformal_censored_n||0} censored)` : `Warming up (${bms ? bms.conformal_n : 0}/20 samples -> Gaussian prior)`;
-    $('st-conf-pill').textContent = confActive ? 'Conformal ON' : 'Gaussian';
-    $('st-live-1').textContent = `${cq}${bms && bms.checkpoint_saves ? ` · ${bms.checkpoint_saves} disk saves` : ''}`;
-    const owOn = (cfg.one_way_aisles ?? 1) > 0;
-    $('st-ow-pill').textContent = owOn ? '▲/▼ Flow ON' : '2-Way';
-    $('st-live-2').textContent = `${owOn ? '8 one-way aisles active' : 'Two-way aisles'} · ${bhCount} chained backhauls`;
-    $('st-live-3').textContent = `${lost} dead · ♻ ${mastWh.toFixed(1)} Wh mast + ${wheelWh.toFixed(1)} Wh wheel`;
-    $('st-live-4').textContent = `${gridKw.toFixed(1)} / ${gridCap.toFixed(0)} kW · ${sweetPct}% packs in 20–82% sweet spot`;
-  }
-
   spark($('k-batt').querySelector('svg'), hist.map(h => h.battery), C.teal);
-  spark($('k-eff').querySelector('svg'), hist.map(h => h.regen || 0), C.green);
   spark($('k-done').querySelector('svg'), hist.slice(1).map((h, i) => Math.max(0, h.completed - hist[i].completed)), C.blue);
 
   $('auto').classList.toggle('on', !!st.auto_gen);
-  $('auto').textContent = st.auto_gen ? 'Auto WMS Wave: ON' : 'Auto WMS Wave: OFF';
+  $('auto').textContent = st.auto_gen ? 'Auto Orders: ON' : 'Auto Orders: OFF';
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.s - (st.speed || 1)) < 0.05));
 
   if (cfg.learn_drain !== undefined) {
     const setSw = (id, on) => { const el = $(id); if (el) { el.classList.toggle('on', on); el.querySelector('b').textContent = on ? 'ON' : 'OFF'; } };
-    setSw('sw-conformal', (cfg.risk_method ?? 1) >= 0.5);
     setSw('sw-oneway', (cfg.one_way_aisles ?? 1) > 0);
-    setSw('sw-learn', cfg.learn_drain > 0);
-    setSw('sw-queue', cfg.queue_ahead > 0);
     setSw('sw-relay', cfg.relay_split > 0);
-    setSw('sw-cccv', cfg.cc_cv_charge > 0);
-    setSw('sw-cccv2', cfg.cc_cv_charge > 0);
-    setSw('sw-stagger', (cfg.stagger_charge ?? 1) > 0);
-    setSw('sw-regen', (cfg.regen_eff ?? 0.3) > 0);
-    setSw('sw-wave', (cfg.peak_wave_discharge ?? 1) > 0);
-    if (cfg.grid_power_kw !== undefined && document.activeElement !== $('sl-grid')) {
-      $('sl-grid').value = cfg.grid_power_kw;
-      $('lbl-grid').textContent = `${Math.round(cfg.grid_power_kw)} kW / hub`;
-    }
-    if (cfg.resume_charge !== undefined && document.activeElement !== $('sl-res')) {
-      $('sl-res').value = cfg.resume_charge;
-      $('lbl-res').textContent = `${Math.round(cfg.resume_charge)}% SoC`;
-    }
     document.querySelectorAll('[data-pol]').forEach(b => {
       const k = b.dataset.pol;
-      const m = (k === 'unaware' && cfg.battery_aware <= 0)
-             || (k === 'fixed20' && cfg.battery_aware > 0 && cfg.risk_epsilon === 0)
-             || (k === 'risk_static' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && (cfg.risk_method ?? 0) < 0.5)
-             || (k === 'flagship' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && (cfg.risk_method ?? 1) >= 0.5);
+      const m = (k === 'unaware' && cfg.battery_aware <= 0) || (k === 'flagship' && cfg.battery_aware > 0);
       b.classList.toggle('on', m);
     });
   }
@@ -2444,24 +2276,16 @@ function renderUI() {
     $('dvr-live').disabled = false; $('dvr-play').innerHTML = replayPlaying ? '&#10074;&#10074;' : '&#9654;';
   }
 
-  // 30-AMR Electro-Thermal Pack Matrix
+  // Clean 30-Robot Fleet Table
   const rows = R.slice().sort((a, b) => sortMode === 'att' ? (a.battery - b.battery || a.id - b.id) : a.id - b.id);
-  syncRows($('robots'), rows, r => r.id, r => {
-    const amp = r.amp || 0;
-    const vaTxt = `${(r.volt||52.4).toFixed(1)}V <span style="color:${amp > 0.5 ? 'var(--teal)' : 'var(--mute)'}">${amp>=0?'+':''}${amp.toFixed(0)}A</span>`;
-    const tmp = r.temp || 24;
-    return `
+  syncRows($('robots'), rows, r => r.id, r => `
       <td><span class="st">${stDot(r.state)}<b>R${r.id}</b></span></td>
       <td>${efBadge(r.ef)}</td>
-      <td>${stratBadge(r.strategy)}</td>
+      <td class="sub">${esc(STATE_LABEL[r.state] || r.state)}</td>
       <td class="num ${battCls(r.battery)}">${r.battery.toFixed(0)}%</td>
       <td>${bullet(r.battery)}</td>
-      <td class="num" style="font-size:10.5px">${vaTxt}</td>
-      <td class="num ${tmp >= 39.5 ? 'warn' : ''}">${tmp.toFixed(0)}&deg;C</td>
-      <td class="num">${(r.soh||100).toFixed(0)}%</td>
       <td>${r.task > 0 ? `T${r.task}` : '<span class="sub">–</span>'}</td>
-    `;
-  }, r => r.id === sel ? 'sel' : '');
+    `, r => r.id === sel ? 'sel' : '');
 
   // Orders Table
   const orderRank = {Infeasible:0, Pending:1, Queued:2, Assigned:3, Blocked:4};
@@ -2488,70 +2312,68 @@ function renderUI() {
   const v = {};
   if (sr) {
     const t = T.find(x => x.id === sr.task);
-    const efName = sr.ef === 'fork' ? 'Heavy Fork Mast'
-                 : sr.ef === 'gripper' ? 'Parallel Servo Gripper'
-                 : sr.ef === 'vision' ? 'Vacuum + 3D Vision Arm' : 'Universal';
-    $('thought-box').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:2px"><b>R${sr.id} Self-Aware BMS Log</b>${stratBadge(sr.strategy)}</div><div>${esc(sr.thought || 'Monitoring fleet auction…')}</div>`;
+    const efName = sr.ef === 'fork' ? 'Forklift Robot'
+                 : sr.ef === 'gripper' ? 'Tote Gripper Robot'
+                 : sr.ef === 'vision' ? 'Scanner Robot' : 'Universal';
+    $('thought-box').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:2px"><b>R${sr.id} Status</b><span class="sub">${esc(STATE_LABEL[sr.state] || sr.state)}</span></div><div>${esc(sr.thought || 'Ready for next task…')}</div>`;
 
-    const volt = sr.volt || 52.4, amp = sr.amp || 0, temp = sr.temp || 24, soh = sr.soh || 100;
-    $('bt-v').textContent = `${volt.toFixed(2)} V`;
-    $('bt-vs').textContent = `${(volt / 16).toFixed(2)} V / cell`;
-    $('bt-i').innerHTML = `<span style="color:${amp > 0.5 ? 'var(--teal)' : (amp < -25 ? 'var(--amber)' : 'var(--fg)')}">${amp >= 0 ? '+' : ''}${amp.toFixed(1)} A</span>`;
-    $('bt-is').textContent = sr.cphase === 'REGEN' ? '♻ Regen' : (sr.cphase || (amp > 0.5 ? 'Charging' : 'Discharge'));
-    $('bt-t').innerHTML = `<span class="${temp >= 40 ? 'warn' : ''}">${temp.toFixed(1)} &deg;C</span>`;
-    $('bt-ts').textContent = temp >= (cfg.thermal_limit || 42) ? 'THERMAL DERATE' : `Limit ${Math.round(cfg.thermal_limit || 42)}°C`;
-    $('bt-h').textContent = `${soh.toFixed(1)}%`;
-    $('bt-hs').innerHTML = `&#9851; ${(sr.regen || 0).toFixed(1)} / ${(sr.wh || 0).toFixed(0)} Wh`;
+    const volt = sr.volt || 52.4;
+    const spdMs = ACTIVE.has(sr.state) || sr.state === 'RETURNING' ? 2.2 : 0.0;
+    $('bt-v').innerHTML = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b>`;
+    $('bt-vs').textContent = sr.battery <= (sr.ret_res || 10) + 3 ? 'Needs Charge' : 'Healthy';
+    $('bt-i').textContent = `${volt.toFixed(1)} V`;
+    $('bt-is').textContent = '48V Pack';
+    $('bt-t').textContent = `${spdMs.toFixed(1)} m/s`;
+    $('bt-ts').textContent = `/robot_${sr.id}/odom`;
 
     const retNeed = Math.min(95, Math.max(5, sr.ret_res || 10));
     $('ponr-soc').style.width = `${Math.max(0, Math.min(100, sr.battery))}%`;
     $('ponr-soc').style.background = sr.battery <= retNeed + 4 ? C.red : sr.strategy === 'ECO_CONSERVE' ? C.green : battCol(sr.battery);
     $('ponr-min').style.width = `${retNeed}%`;
-    $('ponr-lbl').innerHTML = `SoC <b>${sr.battery.toFixed(1)}%</b> &middot; Must keep &ge;<b style="color:var(--red)">${retNeed.toFixed(1)}%</b> to reach charger`;
+    $('ponr-lbl').innerHTML = `Battery <b>${sr.battery.toFixed(1)}%</b> &middot; Return reserve <b style="color:var(--red)">${retNeed.toFixed(1)}%</b>`;
 
-    v.Robot = `<b>AMR R${sr.id}</b> &middot; ${sr.workload} done${sr.handoffs_self ? ` &middot; <span class="warn">${sr.handoffs_self} safe handoffs</span>` : ''}`;
+    v.Robot = `<b>AMR R${sr.id}</b> &middot; ${sr.workload} done${sr.handoffs_self ? ` &middot; <span class="warn">${sr.handoffs_self} handoffs</span>` : ''}`;
     v['Hand (EF)'] = `${efBadge(sr.ef)} <span class="sub">${efName}</span>`;
     v.State = `<span class="st">${stDot(sr.state)} ${STATE_LABEL[sr.state] || sr.state}</span>`;
-    v.Battery = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b> ${bullet(sr.battery)} <span class="sub">(${(15 * (soh/100) * sr.battery).toFixed(0)} Wh)</span>`;
+    v.Battery = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b> ${bullet(sr.battery)}`;
     if (t) {
       v.Order = `<b>T${t.id}</b> (Prio ${t.priority}) ${sr.next > 0 ? `&middot; Next: T${sr.next}` : ''}`;
       v.Payload = `${PART_NAME[t.part] || KLABEL[t.kind]} &middot; Tier ${t.tier || 1}`;
       v.Route = esc((t.from_label || 'Pickup') + (t.to_label ? ` → ${t.to_label}` : ''));
-      v['Arm & ETA'] = `Arm ${Math.round((sr.arm_ext || 0) * 100)}% &middot; ~${sr.eta.toFixed(0)}s left (est ${t.est.toFixed(1)}%)`;
+      v['Arm & ETA'] = `Arm ${Math.round((sr.arm_ext || 0) * 100)}% &middot; ~${sr.eta.toFixed(0)}s left`;
     } else {
-      v.Order = '<span class="sub">Idle / Ready for WMS wave dispatch</span>';
+      v.Order = '<span class="sub">Idle / Ready</span>';
     }
   }
   const dHtml = DETAIL_KEYS.map(k => `<span>${k}</span><div>${v[k] || '<span style="color:var(--faint)">–</span>'}</div>`).join('');
   if ($('detail')._h !== dHtml) { $('detail').innerHTML = dHtml; $('detail')._h = dHtml; }
-  renderBayesCurve(sr);
-  renderAnalytics(hist, rt.ledger || {}, bms);
 }
 
 function renderLegend() {
   $('legend').innerHTML = `
-    <div><b>48V LiFePO4 BMS Modes</b>
-      <span>${stratBadge('DIRECT_SPRINT')} High-Surplus Fast Mode</span>
-      <span>${stratBadge('ECO_CONSERVE')} -25% Power / Thermal Save</span>
-      <span>${stratBadge('SAFE_HANDOFF')} -36% PoNR Limp-Home</span>
+    <div><b>Robot Status</b>
+      <span><b style="color:#4da3ff;display:inline">▶</b> Driving to Pickup</span>
+      <span><b style="color:#38bdf8;display:inline">●</b> Arm Loading / Placing</span>
+      <span><b style="color:#f59e0b;display:inline">■</b> Carrying Order</span>
+      <span><b style="color:#38bdf8;display:inline">🤝</b> Peer-to-Peer Handoff</span>
     </div>
-    <div><b>Smart Charging &amp; Recovery</b>
-      <span><b style="color:#2dd4bf;display:inline">⚡</b> 0–80% Fast CC &rarr; &gt;80% CV Taper</span>
-      <span><b style="color:#34d399;display:inline">♻</b> Regen Braking &amp; Mast Lowering</span>
-      <span><b style="color:#fbbf24;display:inline">⚖</b> Microgrid kW Priority (&lt;42% SoC)</span>
-      <span><b style="color:#38bdf8;display:inline">🌊</b> Anti-Herd Stagger + Surge Undock</span>
+    <div><b>Battery Safety</b>
+      <span><b style="color:#2dd4bf;display:inline">↩</b> Returning to Charger</span>
+      <span><b style="color:#2dd4bf;display:inline">⚡</b> Charging at Hub</span>
+      <span><b style="color:#34d399;display:inline">▲/▼</b> One-Way Aisle Flow</span>
+      <span><b style="color:#f87171;display:inline">✕</b> Depleted (Safety OFF)</span>
     </div>
-    <div><b>ABC Slotting &amp; Backhauls</b>
-      <span><b style="color:#fbbf24;display:inline">■</b> A1–A4: Golden Zone (Min Wh/Pick)</span>
-      <span><b style="color:#38bdf8;display:inline">■</b> B1–B4: Std &amp; Cold-Chain SKUs</span>
-      <span><b style="color:#fb923c;display:inline">■</b> C1–C4: Bulk Reserve &amp; Replen</span>
-      <span><b style="color:#2dd4bf;display:inline">🔗</b> Dual-Command Backhaul Bonus</span>
+    <div><b>Warehouse Zones</b>
+      <span><b style="color:#fbbf24;display:inline">■</b> A1–A4: Fast-Mover Racks</span>
+      <span><b style="color:#38bdf8;display:inline">■</b> B1–B4: Std &amp; Cold Racks</span>
+      <span><b style="color:#fb923c;display:inline">■</b> C1–C4: Bulk Pallet Reserve</span>
+      <span><b style="color:#2dd4bf;display:inline">■</b> Put-Walls &amp; Dock Bays</span>
     </div>
-    <div><b>3D Camera &amp; Controls</b>
-      <span>${efBadge('fork')} Pallet &middot; ${efBadge('gripper')} Tote &middot; ${efBadge('vision')} LiDAR</span>
-      <span><b>Scroll:</b> Zoom straight into cursor (0.5&times;–7.5&times;)</span>
-      <span><b>Right/Shift+Drag or WASD:</b> Pan 3D floor anywhere</span>
-      <span><b>Double-Click:</b> Fly into any AMR, rack, or dock</span>
+    <div><b>3D Camera Controls</b>
+      <span>${efBadge('fork')} Pallet &middot; ${efBadge('gripper')} Tote &middot; ${efBadge('vision')} Scan</span>
+      <span><b>Scroll:</b> Zoom to cursor (0.5&times;–7.5&times;)</span>
+      <span><b>Right/Shift+Drag or WASD:</b> Pan 3D floor</span>
+      <span><b>Double-Click:</b> Fly to robot or rack</span>
     </div>`;
 }
 

@@ -3,23 +3,36 @@ import math
 import random
 import time
 
+from geometry_msgs.msg import PoseStamped, Twist
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import Odometry, Path
 import rclpy
-from rclpy.executors import SingleThreadedExecutor
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import Float64, String
 
 from swarm_interfaces.msg import (
     BatteryOverride, RobotState, TaskAssignment, TaskCompleted, TaskReleased)
 
-from .core.robot_model import RobotModel, TaskSpec
+from .core.energy import distance
+from .core.robot_model import CHARGING, DEAD, IDLE, RobotModel, TaskSpec
 from .core.warehouse import Rect, WarehouseMap
 from .ros_params import load_config
 
 STEP_PERIOD = 0.1
 STATE_PERIOD = 0.06   # ~16.6 Hz broadcast for smooth neighbour avoidance across 30 AMRs
 MAX_EXTRAPOLATION = 3.0
+UNIT_TO_M = 0.05      # 1800 x 1000 units == 90.0 m x 50.0 m industrial warehouse
+
+
+def _yaw_to_quat(yaw: float):
+    half = 0.5 * yaw
+    return 0.0, 0.0, math.sin(half), math.cos(half)
 
 
 class RobotNode(Node):
@@ -57,6 +70,28 @@ class RobotNode(Node):
         self.state_pub = self.create_publisher(RobotState, '/robot_states', 10)
         self.done_pub = self.create_publisher(TaskCompleted, '/task_completed', 10)
         self.released_pub = self.create_publisher(TaskReleased, '/task_released', 10)
+
+        # Standard ROS 2 navigation, physics & BMS topics under /robot_{id}/
+        ns = f'/robot_{self.robot_id}'
+        self.odom_pub = self.create_publisher(Odometry, f'{ns}/odom', 10)
+        self.cmd_vel_pub = self.create_publisher(Twist, f'{ns}/cmd_vel', 10)
+        self.plan_pub = self.create_publisher(Path, f'{ns}/plan', 5)
+        self.batt_std_pub = self.create_publisher(BatteryState, f'{ns}/battery_state', 10)
+        self._nav_cbg = ReentrantCallbackGroup()
+        self.nav2_server = ActionServer(
+            self,
+            NavigateToPose,
+            f'{ns}/navigate_to_pose',
+            execute_callback=self._exec_nav2_goal,
+            goal_callback=self._on_nav2_goal,
+            cancel_callback=self._on_nav2_cancel,
+            callback_group=self._nav_cbg,
+        )
+        self._nav_pub_tick = 0
+        self._prev_yaw = 0.0
+        self._prev_std_ts = time.monotonic()
+        self._nav2_goal_seq = 900000 + self.robot_id * 1000
+
         self.neighbors = {}
         self.peer_states = {}
         self.create_subscription(RobotState, '/robot_states', self._on_neighbor, 60)
@@ -202,6 +237,145 @@ class RobotNode(Node):
             mast_regen_wh=float(v.mast_regen_wh),
             charge_phase=v.charge_phase))
 
+        # Publish standard ROS 2 / Nav2 telemetry (~5.5 Hz per robot)
+        self._nav_pub_tick += 1
+        if self._nav_pub_tick >= 3:
+            self._nav_pub_tick = 0
+            self._publish_standard_ros2(v)
+
+    def _on_nav2_goal(self, _goal_request):
+        if self.model.state == DEAD:
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def _on_nav2_cancel(self, _goal_handle):
+        return CancelResponse.ACCEPT
+
+    def _exec_nav2_goal(self, goal_handle):
+        pose = goal_handle.request.pose.pose
+        tx_u = max(25.0, min(self.model.cfg.map_width - 25.0, pose.position.x / UNIT_TO_M))
+        ty_u = max(25.0, min(self.model.cfg.map_height - 25.0, pose.position.y / UNIT_TO_M))
+        wh = self.model.energy.warehouse
+        if wh.obstacles:
+            tx_u, ty_u = wh.clamp_free(tx_u, ty_u, wh.nav_margin)
+
+        self._nav2_goal_seq += 1
+        gid = self._nav2_goal_seq
+        spec = TaskSpec(
+            id=gid, x=tx_u, y=ty_u, work_cost=0.4, priority=5,
+            kind='scan', work_time=0.5, ef_required=self.model.ef_type,
+        )
+        self.model.assign(spec)
+
+        fb = NavigateToPose.Feedback()
+        start_t = time.monotonic()
+        while rclpy.ok() and (time.monotonic() - start_t) < 60.0:
+            if goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+                return NavigateToPose.Result()
+            rem_m = distance(self.model.x, self.model.y, tx_u, ty_u) * UNIT_TO_M
+            fb.current_pose.header.stamp = self.get_clock().now().to_msg()
+            fb.current_pose.header.frame_id = 'map'
+            fb.current_pose.pose.position.x = float(self.model.x * UNIT_TO_M)
+            fb.current_pose.pose.position.y = float(self.model.y * UNIT_TO_M)
+            fb.distance_remaining = float(rem_m)
+            goal_handle.publish_feedback(fb)
+            if rem_m <= 1.2 or (self.model.task is None or self.model.task.id != gid):
+                break
+            time.sleep(0.25)
+
+        goal_handle.succeed()
+        return NavigateToPose.Result()
+
+    def _publish_standard_ros2(self, v):
+        now_msg = self.get_clock().now().to_msg()
+        now_mono = time.monotonic()
+        dt = max(0.05, now_mono - self._prev_std_ts)
+        self._prev_std_ts = now_mono
+
+        x_m = float(v.x * UNIT_TO_M)
+        y_m = float(v.y * UNIT_TO_M)
+        vx_ms = float(self.model.vx * UNIT_TO_M)
+        vy_ms = float(self.model.vy * UNIT_TO_M)
+        speed_ms = math.hypot(vx_ms, vy_ms)
+        yaw = math.atan2(vy_ms, vx_ms) if speed_ms > 0.05 else float(v.arm_angle)
+        dyaw = math.atan2(math.sin(yaw - self._prev_yaw), math.cos(yaw - self._prev_yaw))
+        yaw_rate = max(-2.5, min(2.5, dyaw / dt))
+        self._prev_yaw = yaw
+        qx, qy, qz, qw = _yaw_to_quat(yaw)
+
+        # 1. /robot_N/odom (nav_msgs/Odometry)
+        od = Odometry()
+        od.header.stamp = now_msg
+        od.header.frame_id = 'map'
+        od.child_frame_id = f'robot_{self.robot_id}/base_link'
+        od.pose.pose.position.x = x_m
+        od.pose.pose.position.y = y_m
+        od.pose.pose.orientation.x = qx
+        od.pose.pose.orientation.y = qy
+        od.pose.pose.orientation.z = qz
+        od.pose.pose.orientation.w = qw
+        od.twist.twist.linear.x = float(speed_ms)
+        od.twist.twist.angular.z = float(yaw_rate)
+        self.odom_pub.publish(od)
+
+        # 2. /robot_N/cmd_vel (geometry_msgs/Twist)
+        tw = Twist()
+        tw.linear.x = float(speed_ms)
+        tw.angular.z = float(yaw_rate)
+        self.cmd_vel_pub.publish(tw)
+
+        # 3. /robot_N/battery_state (sensor_msgs/BatteryState)
+        bs = BatteryState()
+        bs.header.stamp = now_msg
+        bs.header.frame_id = f'robot_{self.robot_id}/base_link'
+        bs.voltage = float(v.pack_voltage)
+        bs.current = float(v.pack_current)
+        bs.temperature = float(v.pack_temp)
+        bs.percentage = float(max(0.0, min(1.0, v.battery / 100.0)))
+        bs.capacity = float(self.model.cfg.pack_capacity_wh / 48.0)
+        bs.design_capacity = float(self.model.cfg.pack_capacity_wh / 48.0)
+        bs.power_supply_technology = BatteryState.POWER_SUPPLY_TECHNOLOGY_LIFE
+        bs.present = True
+        if v.state == CHARGING:
+            bs.power_supply_status = (
+                BatteryState.POWER_SUPPLY_STATUS_FULL if v.battery >= 99.0
+                else BatteryState.POWER_SUPPLY_STATUS_CHARGING
+            )
+        else:
+            bs.power_supply_status = BatteryState.POWER_SUPPLY_STATUS_DISCHARGING
+        self.batt_std_pub.publish(bs)
+
+        # 4. /robot_N/plan (nav_msgs/Path)
+        path_msg = Path()
+        path_msg.header.stamp = now_msg
+        path_msg.header.frame_id = 'map'
+        goal_xy = None
+        t = self.model.task
+        if t is not None:
+            goal_xy = (t.dx, t.dy) if (self.model.carrying and t.drop is not None) else (t.x, t.y)
+        elif self.model._base_target is not None and v.state != IDLE:
+            goal_xy = self.model._base_target
+
+        pts = [(v.x, v.y)]
+        if goal_xy is not None:
+            wh = self.model.energy.warehouse
+            if wh.obstacles:
+                emerg = (v.state == 'RETURNING' and v.battery < 32.0)
+                _, wps = wh.route(v.x, v.y, goal_xy[0], goal_xy[1], emergency=emerg)
+                pts.extend(wps)
+            else:
+                pts.append(goal_xy)
+
+        for px, py in pts:
+            ps = PoseStamped()
+            ps.header = path_msg.header
+            ps.pose.position.x = float(px * UNIT_TO_M)
+            ps.pose.position.y = float(py * UNIT_TO_M)
+            ps.pose.orientation.w = 1.0
+            path_msg.poses.append(ps)
+        self.plan_pub.publish(path_msg)
+
 
 def main(args=None):
     rclpy.init(args=args)
@@ -232,7 +406,7 @@ def main_worker(args=None):
         structured=(mode > 0), mode=mode,
         one_way=(cfg.one_way_aisles > 0))
 
-    executor = SingleThreadedExecutor()
+    executor = MultiThreadedExecutor(num_threads=4)
     nodes = []
     from dataclasses import asdict
     cfg_dict = asdict(cfg)

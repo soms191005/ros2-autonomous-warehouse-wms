@@ -1,7 +1,7 @@
 FROM ros:humble-ros-base
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3-colcon-common-extensions python3-pytest \
+ && apt-get install -y --no-install-recommends python3-colcon-common-extensions python3-pytest ros-humble-nav2-msgs \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /ws
