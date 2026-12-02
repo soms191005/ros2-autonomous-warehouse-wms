@@ -1074,3 +1074,274 @@ def test_extreme_handoff_from_far_corner_with_congested_hub_always_docks_and_cha
     assert r.state == CHARGING and r.battery > 4.0
 
 
+# --- 48V LiFePO4 BMS, Regen Recovery, Microgrid Demand-Response & Anti-Herd ---
+
+from battery_swarm.core.robot_model import lifepo4_ocv
+
+
+def test_bms_lifepo4_voltage_sag_regen_recovery_and_thermal_derate():
+    assert 44.5 <= lifepo4_ocv(0.0) <= 45.2
+    assert 51.2 <= lifepo4_ocv(50.0) <= 53.0
+    assert lifepo4_ocv(100.0) > 56.0
+
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, regen_eff=0.30,
+                      thermal_limit=42.0, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r = RobotModel(1, 900.0, 478.0, cfg, FACTORY_BASES, drain_factor=1.20, warehouse=wh, ef_type=EF_GRIPPER)
+    r.set_battery(88.0)
+
+    t = TaskSpec(201, 968.0, 202.0, 2.5, priority=5, kind=TRANSPORT,
+                 dx=1315.0, dy=165.0, work_time=6.0, ef_required=EF_GRIPPER,
+                 part_type='fast_tote', shelf_tier=3)
+    assert r.assign(t) == []
+    assert r.strategy == STRAT_SPRINT
+
+    # Run until pickup load + Tier-3 mast-lowering regen fires
+    for _ in range(350):
+        r.step(0.1)
+        if r.state == CARRYING:
+            break
+    assert r.regen_wh > 0.0 and r.wh_used > 0.0
+    assert r.pack_current > 0.0                                                # Positive regen pulse!
+    for _ in range(16):
+        r.step(0.1)
+    assert r.pack_current < 0.0 and r.pack_voltage < lifepo4_ocv(r.battery)   # Ohmic discharge sag!
+
+    # Inject cell heat >= thermal_limit -> BMS must automatically throttle SPRINT -> ECO_CONSERVE!
+    r.pack_temp = 43.2
+    r.step(0.1)
+    assert r.strategy == STRAT_ECO
+
+    # Dock & charge while hot -> BMS enters THERMAL_TAPER
+    r.state = CHARGING
+    r.bay = bay_point(FACTORY_BASES[2], 1, structured=True, factory_mode=True)
+    r.x, r.y = r.bay
+    r.set_battery(50.0)
+    r.step(0.1)
+    assert r.charge_phase == 'THERMAL_TAPER' and r.pack_current > 0.0
+
+
+def test_microgrid_power_balancer_prioritizes_low_soc_robots_under_kw_cap():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      grid_power_kw=22.0, cc_cv_charge=1.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+
+    # Dock 8 robots on Hub 1 (each wants ~5.2 kW = 41.6 kW > 22 kW cap!):
+    # R1..R3 are critically low (24% SoC), R4..R8 are top-ups (62% SoC)
+    for rid in range(1, 9):
+        bx, by = bay_point(FACTORY_BASES[0], rid, structured=True, factory_mode=True)
+        rm = RobotModel(rid, bx, by, cfg, FACTORY_BASES, warehouse=wh)
+        v = rm.view()
+        v.state = CHARGING
+        v.battery = 24.0 if rid <= 3 else 62.0
+        a.update_robot(v)
+
+    throttles, hubs = a.compute_grid_throttles()
+    h0 = hubs[0]
+    assert h0['kw'] <= 22.1 and h0['throttled'] >= 5
+    # Urgent low-SoC robots (<42%) get full 1.0x priority while >42% top-ups are throttled!
+    assert throttles[1] == 1.0 and throttles[2] == 1.0 and throttles[3] == 1.0
+    assert throttles[4] < 0.45 and throttles[8] < 0.45
+
+
+def test_anti_herd_stagger_and_peak_wave_early_undock():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      stagger_charge=1.0, peak_wave_discharge=1.0, resume_charge=82.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    low_thresholds = {
+        RobotModel(i, 310.0, 478.0, cfg, FACTORY_BASES, warehouse=wh)._eff_low_return()
+        for i in range(1, 15)
+    }
+    assert len(low_thresholds) >= 8   # Desynchronized across fleet IDs
+
+    # Charging robot at 66% SoC undocks early when urgent_wave_demand is active
+    bx, by = bay_point(FACTORY_BASES[0], 1, structured=True, factory_mode=True)
+    r = RobotModel(1, bx, by, cfg, FACTORY_BASES, warehouse=wh)
+    r.bay = (bx, by)
+    r.state = CHARGING
+    r.set_battery(66.0)
+    r.urgent_wave_demand = True
+    r.step(0.1)
+    assert r.state == IDLE
+
+
+def test_physics_regen_mast_gravity_dominates_low_speed_wheel_braking():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, speed=52.0, regen_eff=0.30, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    r = RobotModel(1, 281.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_FORK)
+    r.set_battery(80.0)
+
+    # 1. Flat unloaded stop at ~2.0 m/s: 0.5 * 220kg * 4 * 0.525 / 3600 ~= 0.064 Wh
+    r._recover_wheel_regen(1.0)
+    assert 0.02 <= r.wheel_regen_wh <= 0.16
+    assert r.mast_regen_wh == 0.0
+
+    # 2. Tier-3 (3.20m) heavy pallet (250kg + 82kg carriage) descent: ~1.87 Wh (>10x wheel stop!)
+    r.task = TaskSpec(301, 248.0, 202.0, 3.5, priority=4, kind=TRANSPORT,
+                      dx=1315.0, dy=835.0, ef_required=EF_FORK, part_type='bulk_pallet', shelf_tier=3)
+    r._recover_mast_regen(3, include_payload=True)
+    assert 1.50 <= r.mast_regen_wh <= 2.30
+    assert r.mast_regen_wh > 10.0 * r.wheel_regen_wh
+    assert abs(r.regen_wh - (r.wheel_regen_wh + r.mast_regen_wh)) < 1e-6
+
+
+def test_conformal_risk_gate_censored_residuals_and_strict_admission():
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, risk_epsilon=0.05, risk_method=1.0, drain_noise=0.05)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+
+    r1 = RobotModel(1, 310.0, 478.0, cfg, FACTORY_BASES, drain_factor=1.15, warehouse=wh, ef_type=EF_GRIPPER)
+    a.update_robot(r1.view())
+
+    # Feed 22 heavy-tailed completed missions so Split Conformal (>=20 samples) activates
+    for idx in range(22):
+        t = a.add_task(435.0, 260.0, 3, 4.0, kind=PICK, ef_required=EF_GRIPPER, part_type='std_tote')
+        v_start = r1.view(); v_start.current_task_id = t.id; v_start.battery = 90.0
+        a.update_robot(v_start)
+        # Simulate spiky heavy drain on 4 missions
+        mult = 1.65 if idx in (4, 9, 13, 19) else 1.18
+        nom = a.energy.travel(a.energy.travel_dist(310.0, 478.0, t.x, t.y)) + t.work_cost
+        v_end = r1.view(); v_end.current_task_id = t.id; v_end.battery = 90.0 - nom * mult
+        a.update_robot(v_end)
+        a.on_completed(1, t.id)
+
+    q = a.conformal_quantile()
+    assert q is not None and q > 0.15
+
+    # Simulate a realistic mid-mission low-battery abort (spent 1.55x full nominal before finishing!)
+    t_abort = a.add_task(968.0, 202.0, 4, 3.0, kind=TRANSPORT, drop=(1315.0, 355.0),
+                         ef_required=EF_GRIPPER, part_type='fast_tote')
+    full_nom_ab = (a.energy.travel(a.energy.travel_dist(310.0, 478.0, t_abort.x, t_abort.y))
+                   + t_abort.work_cost + a.energy.carry_energy(t_abort.x, t_abort.y, t_abort.drop, 'fast_tote'))
+    v_s = r1.view(); v_s.current_task_id = t_abort.id; v_s.battery = 85.0; v_s.x, v_s.y = 310.0, 478.0
+    a.update_robot(v_s)
+    end_b = round(85.0 - full_nom_ab * 1.55, 2)
+    v_mid = r1.view(); v_mid.current_task_id = t_abort.id; v_mid.battery = end_b
+    a.update_robot(v_mid)
+    a.on_released(1, t_abort.id, battery=end_b, at=(1050.0, 260.0))
+    assert a.conformal_censored_n >= 1
+
+    # Strict admission check: battery just below full 1.0x conformal planned_need + safety_floor is rejected!
+    t_chk = a.add_task(968.0, 202.0, 3, 3.0, kind=PICK, ef_required=EF_GRIPPER, part_type='fast_tote')
+    r2 = RobotModel(2, 821.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    mu2, sd2 = a.drain_estimate(2)
+    need2 = a.energy.mission_energy(821.0, 478.0, t_chk.x, t_chk.y, t_chk.work_cost, 2, None, 'fast_tote')
+    req_soc = a.planned_need_for(need2, mu2, sd2) + cfg.safety_floor
+    r2.set_battery(req_soc - 0.8)  # Would have passed a 0.90x pre-discount, MUST fail strict gate!
+    a.update_robot(r2.view())
+    assert a._bid(a.robots[2], t_chk) is None
+
+
+def test_atomic_state_persistence_and_lost_assignment_reconciliation(tmp_path):
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.018, risk_method=1.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    r1 = RobotModel(1, 310.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    a.update_robot(r1.view())
+
+    t = a.add_task(556.0, 202.0, 4, 2.5, kind=PICK, ef_required=EF_GRIPPER, part_type='std_tote')
+    (asg,), _ = a.plan()
+    assert asg.robot_id == 1 and t.status == ASSIGNED
+
+    # Simulate dropped ROS 2 assignment packet: robot stays IDLE (current_task_id=-1) for 15 ticks (3.0s)
+    for _ in range(15):
+        a.update_robot(r1.view())
+        a._recover_stale_tasks()
+    assert t.status == PENDING and a.reconciled_count == 1
+
+    # Populate beliefs & conformal residuals, save atomically, and restore into a fresh Allocator
+    a.belief(1).observe(1.24, 0.01)
+    for rv in [0.05, 0.12, 0.21] * 5:
+        a.residuals.append(rv)
+    ckpt = str(tmp_path / 'alloc_ckpt.json')
+    assert a.save_state(ckpt)
+
+    a2 = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    assert a2.load_state(ckpt, restore_tasks=True)
+    assert t.id in a2.tasks and a2.tasks[t.id].status == PENDING
+    assert len(a2.residuals) == 15
+    assert abs(a2.belief(1).mean - a.belief(1).mean) < 1e-6
+
+
+def test_kiva_one_way_aisles_and_emergency_limp_home_bypass():
+    wh_ow = WarehouseMap(1800.0, 1000.0, structured=True, mode=2, one_way=True)
+    # Aisle x=281 is Southbound (+y). Driving North from (281, 360) -> (281, 110) must circulate around!
+    d_ow, wps_ow = wh_ow.route(281.0, 360.0, 281.0, 110.0, emergency=False)
+    assert d_ow > 290.0 and len(wps_ow) >= 2
+
+    # Emergency limp-home (<32% SoC) bypasses one-way bias to take the direct 250u escape!
+    d_em, wps_em = wh_ow.route(281.0, 360.0, 281.0, 110.0, emergency=True)
+    assert abs(d_em - 250.0) < 1.0 and len(wps_em) == 1
+
+
+def test_natural_peer_to_peer_rendezvous_handoff():
+    """Verify live robot-to-robot handoff: donor holds cargo in HANDOFF_WAIT while relief AMR
+    drives alongside, both extend arms to transfer cargo, donor departs to charge, and relief
+    AMR finishes the delivery with 0 dead robots."""
+    from battery_swarm.core.robot_model import HANDOFF_WAIT
+    cfg = SwarmConfig(warehouse_layout=2.0, map_width=1800.0, map_height=1000.0,
+                      energy_per_unit=0.016, speed=58.0, drain_noise=0.0)
+    wh = WarehouseMap(1800.0, 1000.0, structured=True, mode=2)
+    donor = RobotModel(1, 821.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    relief = RobotModel(2, 910.0, 478.0, cfg, FACTORY_BASES, warehouse=wh, ef_type=EF_GRIPPER)
+    donor.peer_rendezvous = True
+    relief.peer_rendezvous = True
+
+    a = Allocator(cfg, FACTORY_BASES, warehouse=wh)
+    t = a.add_task(821.0, 478.0, 4, 2.5, kind=TRANSPORT, drop=(1315.0, 355.0),
+                   ef_required=EF_GRIPPER, part_type='fast_tote')
+    donor.set_battery(90.0)
+    relief.set_battery(92.0)
+    assert donor.assign(spec_of(t)) == []
+    donor.state = CARRYING
+    a.update_robot(donor.view())
+    a.update_robot(relief.view())
+
+    # Trigger PoNR battery sag on donor while carrying -> donor MUST hold cargo in HANDOFF_WAIT!
+    esc = donor.escape_energy_from(donor.x, donor.y, 0.78)
+    donor.set_battery(esc + 1.5)
+    ev = donor.step(0.1, [(relief.x, relief.y)])
+    assert len(ev) == 1 and ev[0][:3] == ('released', t.id, 'low_battery')
+    assert donor.state == HANDOFF_WAIT and donor.carrying is True
+
+    _, _, _, at = ev[0]
+    a.on_released(donor.id, t.id, donor.battery, at)
+    assert t.donor_id == donor.id and t.priority == 5
+    a.update_robot(donor.view())
+    a.update_robot(relief.view())
+
+    asgs, _ = a.plan()
+    assert len(asgs) == 1 and asgs[0].robot_id == relief.id
+    assert relief.assign(spec_of(t)) == []
+
+    saw_arm_handshake = False
+    donor_departed = False
+    for _ in range(450):
+        donor.relief_peer = (relief.id, relief.x, relief.y, relief.state, relief.carrying)
+        for kind, tid, _, _ in donor.step(0.1, [(relief.x, relief.y)]):
+            if kind == 'completed':
+                a.on_completed(donor.id, tid)
+        for kind, tid, _, _ in relief.step(0.1, [(donor.x, donor.y)]):
+            if kind == 'completed':
+                a.on_completed(relief.id, tid)
+        if donor.state == HANDOFF_WAIT and donor.arm_ext > 0.35 and relief.arm_ext > 0.35:
+            saw_arm_handshake = True
+        if donor.state in (RETURNING, CHARGING) and not donor.carrying and relief.carrying:
+            donor_departed = True
+        if a.jobs_completed >= 1 and donor.state in (RETURNING, CHARGING):
+            break
+
+    assert saw_arm_handshake, 'Expected synchronized arm-to-arm cargo transfer!'
+    assert donor_departed, 'Expected donor to drop carrying flag & depart to charger as soon as relief loaded!'
+    assert a.jobs_completed == 1
+    assert donor.state != DEAD and relief.state != DEAD
+
+
+
+
+

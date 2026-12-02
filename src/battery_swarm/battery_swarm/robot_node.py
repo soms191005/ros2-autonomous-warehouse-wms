@@ -37,6 +37,7 @@ class RobotNode(Node):
         self.declare_parameter('start_x', 100.0)
         self.declare_parameter('start_y', 300.0)
         self.declare_parameter('ef_type', 'any')
+        self.declare_parameter('initial_soc', 100.0)
         cfg, bases = load_config(self)
 
         self.robot_id = int(self.get_parameter('robot_id').value)
@@ -48,11 +49,16 @@ class RobotNode(Node):
             float(self.get_parameter('start_y').value),
             cfg, bases, drain_factor=drain,
             warehouse=shared_warehouse, ef_type=ef_type)
+        self.model.peer_rendezvous = True
+        init_soc = float(self.get_parameter('initial_soc').value)
+        if init_soc < 99.9:
+            self.model.set_battery(init_soc)
 
         self.state_pub = self.create_publisher(RobotState, '/robot_states', 10)
         self.done_pub = self.create_publisher(TaskCompleted, '/task_completed', 10)
         self.released_pub = self.create_publisher(TaskReleased, '/task_released', 10)
         self.neighbors = {}
+        self.peer_states = {}
         self.create_subscription(RobotState, '/robot_states', self._on_neighbor, 60)
         self.create_subscription(TaskAssignment, '/task_assignment', self._on_assignment, 20)
         self.create_subscription(BatteryOverride, '/set_battery', self._on_battery, 20)
@@ -78,7 +84,11 @@ class RobotNode(Node):
             if hasattr(self.model.cfg, k):
                 setattr(self.model.cfg, k, float(v))
         self.model.energy.refresh_config(self.model.cfg)
+        self.model.energy.warehouse.set_one_way(self.model.cfg.one_way_aisles > 0)
         self.model.energy.disabled_bases = set(int(i) for i in (data.get('disabled_bases') or []))
+        throttles = data.get('grid_throttles') or {}
+        self.model.grid_throttle = float(throttles.get(str(self.robot_id), 1.0))
+        self.model.urgent_wave_demand = bool(data.get('urgent_wave', False))
         raw_blk = data.get('blockades') or []
         cur_ids = [(b.id, b.x, b.y, b.w, b.h) for b in self.model.energy.warehouse.blockades]
         new_ids = [(str(b['id']), float(b['x']), float(b['y']), float(b['w']), float(b['h'])) for b in raw_blk]
@@ -91,7 +101,9 @@ class RobotNode(Node):
 
     def _on_neighbor(self, m: RobotState):
         if m.id != self.robot_id:
-            self.neighbors[m.id] = (m.x, m.y, m.vx, m.vy, time.monotonic())
+            now = time.monotonic()
+            self.neighbors[m.id] = (m.x, m.y, m.vx, m.vy, now)
+            self.peer_states[m.id] = (m.x, m.y, m.state, m.current_task_id, m.carrying, now)
 
     def _neighbor_positions(self, extra_sim: float):
         now = time.monotonic()
@@ -126,13 +138,29 @@ class RobotNode(Node):
             if val > 0.0 and self.model.cfg.battery_aware > 0 and self.model.energy.structured:
                 esc = self.model.escape_energy_from(self.model.x, self.model.y, 0.78)
                 if val <= esc + 2.5:
-                    val = max(val, min(95.0, esc + 0.6))
+                    val = max(val, min(95.0, esc + 1.2))
             self.model.set_battery(val)
 
     def _on_speed(self, msg: Float64):
         self.time_scale = max(0.1, min(20.0, msg.data))
 
+    def _sync_relief_peer(self):
+        if self.model.state != 'HANDOFF_WAIT' or self.model._handoff_tid <= 0:
+            self.model.relief_peer = None
+            return
+        htid = self.model._handoff_tid
+        now = time.monotonic()
+        found = None
+        for pid, (px, py, pstate, ptid, pcarry, ts) in self.peer_states.items():
+            if now - ts > 3.0:
+                continue
+            if ptid == htid:
+                found = (pid, px, py, pstate, bool(pcarry))
+                break
+        self.model.relief_peer = found
+
     def _step(self):
+        self._sync_relief_peer()
         sim_dt = STEP_PERIOD * self.time_scale
         slices = max(1, math.ceil(sim_dt / 0.1))
         sub = sim_dt / slices
@@ -163,7 +191,16 @@ class RobotNode(Node):
             shelf_tier=int(v.shelf_tier),
             strategy=v.strategy, thought=v.thought,
             return_reserve=float(v.return_reserve),
-            handoffs_triggered=int(v.handoffs_triggered)))
+            handoffs_triggered=int(v.handoffs_triggered),
+            pack_voltage=float(v.pack_voltage),
+            pack_current=float(v.pack_current),
+            pack_temp=float(v.pack_temp),
+            soh=float(v.soh),
+            wh_used=float(v.wh_used),
+            regen_wh=float(v.regen_wh),
+            wheel_regen_wh=float(v.wheel_regen_wh),
+            mast_regen_wh=float(v.mast_regen_wh),
+            charge_phase=v.charge_phase))
 
 
 def main(args=None):
@@ -192,7 +229,8 @@ def main_worker(args=None):
     mode = int(round(cfg.warehouse_layout))
     shared_wh = WarehouseMap(
         cfg.map_width, cfg.map_height, cfg.robot_radius,
-        structured=(mode > 0), mode=mode)
+        structured=(mode > 0), mode=mode,
+        one_way=(cfg.one_way_aisles > 0))
 
     executor = SingleThreadedExecutor()
     nodes = []
@@ -205,6 +243,7 @@ def main_worker(args=None):
             Parameter('start_x', Parameter.Type.DOUBLE, float(sp['x'])),
             Parameter('start_y', Parameter.Type.DOUBLE, float(sp['y'])),
             Parameter('ef_type', Parameter.Type.STRING, str(sp.get('ef', 'any'))),
+            Parameter('initial_soc', Parameter.Type.DOUBLE, float(sp.get('soc', 100.0))),
             Parameter('base_xy', Parameter.Type.DOUBLE_ARRAY, base_xy),
         ] + [Parameter(k, Parameter.Type.DOUBLE, float(v)) for k, v in cfg_dict.items()]
         rn = RobotNode(

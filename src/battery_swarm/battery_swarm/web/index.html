@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ROS 2 Autonomous Warehouse &amp; WMS Digital Twin</title>
+<title>ROS 2 Battery-Aware Warehouse Swarm &amp; BMS Twin</title>
 <meta name="color-scheme" content="dark">
 <style>
 :root {
@@ -90,12 +90,31 @@ input, select {
 }
 label { display: block; font-size: 10.5px; color: var(--mute); margin-bottom: 2px; text-transform: uppercase; letter-spacing: .04em; }
 
-/* Chaos Bar */
+/* Chaos Bar & Guided Story Strip */
 .chaos-bar {
   display: flex; align-items: center; gap: 7px; padding: 6px 16px;
   background: #0d121b; border-bottom: 1px solid var(--line); overflow-x: auto;
 }
 .chaos-bar .tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--amber); margin-right: 4px; white-space: nowrap; }
+
+.story-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr));
+  gap: 8px; padding: 9px 16px 2px;
+}
+.story-strip.hidden { display: none; }
+@media (max-width: 1180px) { .story-strip { grid-template-columns: repeat(2, 1fr); } }
+.story-step {
+  background: linear-gradient(145deg, rgba(22,31,48,0.94), rgba(14,20,32,0.94));
+  border: 1px solid rgba(56,189,248,0.24); border-radius: 9px; padding: 8px 11px;
+  display: flex; flex-direction: column; gap: 3px; position: relative;
+}
+.story-step .st-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 700; color: #e2e8f0; }
+.story-step .st-num {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(56,189,248,0.2); border: 1px solid rgba(56,189,248,0.5); color: #7dd3fc; font-size: 10px; font-weight: 800; margin-right: 5px;
+}
+.story-step .st-body { font-size: 11px; color: var(--mute); line-height: 1.36; }
+.story-step .st-live { font-size: 10.5px; color: var(--teal); font-weight: 600; margin-top: 2px; }
 
 /* KPI Strip */
 .kpis {
@@ -157,10 +176,33 @@ main {
 canvas#map { display: block; width: 100%; aspect-ratio: 1800 / 1000; height: auto; cursor: grab; user-select: none; }
 canvas#map:active { cursor: grabbing; }
 canvas#map.crosshair { cursor: crosshair; }
-.hud-overlay { position: absolute; top: 8px; left: 10px; pointer-events: none; display: flex; gap: 6px; flex-wrap: wrap; }
-.hud-chip { background: rgba(9,12,18,0.84); backdrop-filter: blur(6px); border: 1px solid rgba(54,71,104,0.75); border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--mute); }
+.hud-overlay { position: absolute; top: 8px; left: 10px; pointer-events: none; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 20px); }
+.hud-chip { background: rgba(9,12,18,0.86); backdrop-filter: blur(8px); border: 1px solid rgba(54,71,104,0.78); border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--mute); }
 .hud-chip b { color: var(--fg); }
-.cam-hint { position: absolute; bottom: 8px; right: 10px; pointer-events: none; background: rgba(9,12,18,0.8); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font-size: 10.5px; color: var(--mute); }
+.cam-bottom-bar {
+  position: absolute; bottom: 8px; left: 8px; right: 8px;
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  pointer-events: none; z-index: 4;
+}
+.cam-bookmarks {
+  display: flex; gap: 4px; flex-wrap: wrap; pointer-events: auto;
+}
+.cam-bookmarks button {
+  background: rgba(11,16,26,0.88); backdrop-filter: blur(8px); border: 1px solid rgba(56,189,248,0.34);
+  color: #cbd5e1; padding: 3px 7px; font-size: 10.5px; border-radius: 6px; font-weight: 600; white-space: nowrap;
+}
+.cam-bookmarks button:hover { background: rgba(30,44,68,0.96); border-color: var(--cyan); color: #fff; }
+.cam-hud-right {
+  display: flex; align-items: center; gap: 6px; pointer-events: auto; flex: none;
+}
+.zoom-pill {
+  display: inline-flex; align-items: center; gap: 3px; background: rgba(11,16,26,0.9);
+  backdrop-filter: blur(8px); border: 1px solid var(--line2); border-radius: 6px; padding: 2px 5px; font-size: 11px;
+}
+.zoom-pill button { padding: 1px 6px; font-size: 12px; border: 0; background: transparent; color: var(--fg); border-radius: 4px; }
+.zoom-pill button:hover { background: var(--panel2); }
+.cam-hint { background: rgba(9,12,18,0.84); backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; font-size: 10.2px; color: var(--mute); pointer-events: none; white-space: nowrap; }
+@media (max-width: 1820px) { .cam-hint { display: none; } }
 
 /* DVR */
 .dvr { display: flex; align-items: center; gap: 9px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--line); }
@@ -180,11 +222,22 @@ canvas#map.crosshair { cursor: crosshair; }
 
 /* Right Workbench */
 .workbench { display: flex; flex-direction: column; min-height: 620px; }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--bg2); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 9px; }
-.tabs button { border: 0; background: transparent; color: var(--mute); padding: 6px 5px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; background: var(--bg2); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 9px; }
+.tabs button { border: 0; background: transparent; color: var(--mute); padding: 6px 3px; border-radius: 6px; font-size: 11px; font-weight: 650; white-space: nowrap; }
 .tabs button.on, .tabs button.on:hover { background: var(--panel2); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
 .tab-pane { display: none; flex-direction: column; gap: 9px; flex: 1; min-height: 0; }
 .tab-pane.on { display: flex; }
+
+.bms-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 7px 0; }
+.bms-tile { background: #0a0f18; border: 1px solid #202d44; border-radius: 7px; padding: 5px 7px; text-align: center; }
+.bms-tile .tk { font-size: 9.5px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
+.bms-tile .tv { font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.bms-tile .ts { font-size: 9.5px; color: var(--faint); }
+.soc-bands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
+.soc-band { background: #0a0f18; border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; text-align: center; font-size: 10.5px; }
+.soc-band b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.kw-bar { height: 6px; background: #1c2536; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+.kw-bar i { display: block; height: 100%; border-radius: 3px; transition: width .2s; }
 
 .subcard { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
 .kv-grid { display: grid; grid-template-columns: 82px minmax(0, 1fr); row-gap: 3.5px; column-gap: 10px; font-size: 12px; align-items: center; }
@@ -291,13 +344,14 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 
 <header>
   <div class="brand">
-    <div class="brand-mark">WM</div>
+    <div class="brand-mark">BM</div>
     <div>
-      <h1>ROS 2 Autonomous Warehouse &amp; WMS Twin <span class="badge-pol" id="pol-badge">Risk Gate ε=1% · EF-Matched</span></h1>
-      <div class="sub">ABC Velocity Slotting (Zones C &middot; B &middot; Golden A) &middot; Dual-Command Backhauls &middot; 30 Self-Aware Mobile Manipulators</div>
+      <h1>ROS 2 Battery-Aware Warehouse Swarm &amp; BMS Twin <span class="badge-pol" id="pol-badge">Conformal Risk ε=1% · 48V LiFePO4 BMS</span></h1>
+      <div class="sub">Split Conformal Risk Gate &middot; 16S LiFePO4 BMS &middot; Physics Regen (m&middot;g&middot;&Delta;h + &frac12;mv&sup2;) &middot; Kiva One-Way Aisles &middot; Microgrid kW Orchestrator</div>
     </div>
   </div>
   <span class="pill" id="conn" role="status"><i></i><span>connecting&hellip;</span></span>
+  <button id="btn-guide" class="on" title="Show or hide the plain-English visual guide explaining how the swarm works">&#128161; How It Works</button>
   <div class="hdr-right">
     <div>
       <label>Warehouse Twin View</label>
@@ -323,23 +377,48 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
   </div>
 </header>
 
-<div class="chaos-bar" aria-label="Live Stress Tests">
-  <span class="tag">&#9889; Stress-Test Disasters:</span>
-  <button class="chaos-btn" data-chaos="surge" title="Floods the WMS with 12 urgent Prime wave picks across all 3 robot arm types">&#9889; Prime Order Surge</button>
+<div class="chaos-bar" aria-label="Live Battery and Warehouse Stress Tests">
+  <span class="tag">&#128267; Battery &amp; Grid Stress Tests:</span>
+  <button class="danger-btn" data-chaos="brownout" title="Drops 5 working robots right to their Point-of-No-Return reserve — watch safe handoffs + limp-home docking">&#128267; 5&times; Battery Brownout</button>
+  <button class="chaos-btn" data-chaos="grid_cap" title="Caps each hub transformer to 20 kW — watch smart demand-response prioritize <42% SoC robots">&#9889; 20kW Microgrid Cap</button>
+  <button class="chaos-btn" data-chaos="heatwave" title="Raises ambient temp to 40°C — watch LiFePO4 cells warm up and trigger BMS active thermal derating">&#127777; 40&deg;C Pack Heatwave</button>
   <button class="chaos-btn" data-chaos="blackout" title="Cuts power to Charging Hub 2 — watch docked robots unplug and evacuate to online hubs">&#128268; Hub 2 Power Outage</button>
-  <button class="chaos-btn" data-chaos="spill" title="Drops hazmat barriers across rack aisles — robots immediately detour around them via A*">&#128679; Aisle Spill Detours</button>
-  <button class="danger-btn" data-chaos="brownout" title="Drops 5 working robots to 8% battery — watch them set totes down for rescue robots">&#128267; 5&times; Battery Brownout</button>
-  <button class="chaos-btn" data-chaos="long_relay" title="Dispatches a heavy cross-dock pallet from Recv Dock W1 to Carrier Dock E4 split across relay robots">&#8644; Cross-Dock Relay</button>
-  <button id="btn-reset" title="Restores clean defaults, clears spills, turns all chargers back on, and tops up low robots">&#8634; Reset Clean Warehouse</button>
+  <button class="chaos-btn" data-chaos="surge" title="Floods the WMS with 12 urgent picks — triggers >=64% SoC early opportunity undocking!">&#9889; Peak Wave (Early Undock)</button>
+  <button class="chaos-btn" data-chaos="spill" title="Drops hazmat barriers across rack aisles — A* detours recalculate energy live">&#128679; Aisle Spill Detours</button>
+  <button class="chaos-btn" data-chaos="long_relay" title="Dispatches a cross-warehouse pallet split across multiple battery-safe relay legs">&#8644; Multi-AMR Relay</button>
+  <button id="btn-reset" title="Restores clean defaults, clears spills, restores grid kW &amp; 24°C HVAC, and tops up low packs">&#8634; Reset Clean Fleet</button>
 </div>
 
-<section class="kpis" aria-label="Executive Warehouse Telemetry">
-  <div class="kpi" id="k-fleet"><div class="k">Mobile Manipulators</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-batt"><div class="k">Fleet Mean Battery</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-open"><div class="k">WMS Active Queue</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-done"><div class="k">WMS Fulfillment</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-hand"><div class="k">Backhauls &amp; Rescues</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
-  <div class="kpi" id="k-hubs"><div class="k">4 Charging Hubs</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+<section class="story-strip" id="story-strip" aria-label="Plain-English System Guide">
+  <div class="story-step">
+    <div class="st-head"><span><i class="st-num">1</i>Conformal + BMS Auction</span><span class="badge-pol" id="st-conf-pill">Conformal ON</span></div>
+    <div class="st-body">Matches robotic hand (<b>FORK / GRIP / VISN</b>), protects hot/aged packs, &amp; guarantees <b>&le;1%</b> battery-risk using empirical residuals (including aborted trips).</div>
+    <div class="st-live" id="st-live-1">Calibrating drain residuals&hellip;</div>
+  </div>
+  <div class="story-step">
+    <div class="st-head"><span><i class="st-num">2</i>Kiva One-Way &amp; Backhauls</span><span class="badge-pol" style="border-color:rgba(45,212,191,0.4);color:#5eead4" id="st-ow-pill">▲/▼ Flow ON</span></div>
+    <div class="st-body">Alternating <b>▲ North / ▼ South</b> rack aisles stop head-on deadlocks; Put-Wall drop-offs chain empty-tote return backhauls (<b>&#128279;</b>) to cut empty travel.</div>
+    <div class="st-live" id="st-live-2">One-way aisle circulation active</div>
+  </div>
+  <div class="story-step">
+    <div class="st-head"><span><i class="st-num">3</i>Zero-Death PoNR &amp; Regen</span><span class="badge-pol" style="border-color:rgba(52,211,153,0.45);color:#6ee7b7">0 Stranded</span></div>
+    <div class="st-body">AMRs sense surprise weight/heat, downshift <b>-25% ECO</b>, harvest <b>Tier-2/3 mast gravity (m&middot;g&middot;&Delta;h)</b>, or hand off safely <i>before</i> breaching charger-return reserve.</div>
+    <div class="st-live" id="st-live-3">0 dead &middot; Mast + Wheel regen active</div>
+  </div>
+  <div class="story-step">
+    <div class="st-head"><span><i class="st-num">4</i>Microgrid Smart Charging</span><span class="badge-pol" style="border-color:rgba(245,158,11,0.45);color:#fcd34d">48V LiFePO4</span></div>
+    <div class="st-body">Anti-herd staggered return thresholds prevent charger queues, hub <b>kW</b> caps prioritize <b>&lt;42% SoC</b> bots, &amp; waves trigger <b>&ge;64%</b> early undock.</div>
+    <div class="st-live" id="st-live-4">4 hubs balanced under kW cap</div>
+  </div>
+</section>
+
+<section class="kpis" aria-label="Executive Battery and Energy Telemetry">
+  <div class="kpi" id="k-batt"><div class="k">Fleet Stored Energy (SoC)</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-eff"><div class="k">Energy Efficiency &amp; Regen</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-hubs"><div class="k">Microgrid Load (4 Hubs)</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-fleet"><div class="k">Battery Survival &amp; Strategy</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-temp"><div class="k">LiFePO4 Thermal &amp; SoH</div><div class="v">&ndash;</div><div class="c">&nbsp;</div></div>
+  <div class="kpi" id="k-done"><div class="k">Orders / kWh &amp; WMS Flow</div><div class="row1"><div class="v">&ndash;</div><svg></svg></div><div class="c">&nbsp;</div></div>
 </section>
 
 <!-- Live Goods-to-Person Put-Walls & ABC Slotting Telemetry -->
@@ -354,7 +433,13 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
         <button data-m="place">&#128205; Dispatch Task</button>
         <button data-m="blockade">&#128679; Blockade Tool</button>
       </div>
+      <div class="seg" id="cam-drag-mode" title="Choose what left-dragging does in 3D (Shift+Drag or Right-Drag always pans!)">
+        <button data-cm="orbit" class="on">&#128260; 3D Orbit</button>
+        <button data-cm="pan">&#9995; Free Pan</button>
+      </div>
       <div class="spacer"></div>
+      <button id="t-bms" class="on">&#128267; BMS HUD</button>
+      <button id="t-aisles" class="on" title="Show Kiva one-way aisle flow arrows">▲/▼ Flow</button>
       <button id="t-routes" class="on">Routes</button>
       <button id="t-trails" class="on">Trails</button>
       <button id="t-heat">Heatmap</button>
@@ -363,7 +448,7 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
       <button id="t-reset-cam">Reset Cam</button>
     </div>
 
-    <div class="canvas-wrap">
+    <div class="canvas-wrap" oncontextmenu="return false">
       <canvas id="map" aria-label="Autonomous warehouse and WMS 3D/2D digital twin"></canvas>
       <div class="hud-overlay">
         <span class="hud-chip"><b>West:</b> Recv Docks &amp; Zone-C Reserve</span>
@@ -371,7 +456,24 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
         <span class="hud-chip"><b>East:</b> Put-Walls P1–P4 &amp; Carrier Docks</span>
         <span class="hud-chip" id="hud-blk"><b>0</b> Blockades</span>
       </div>
-      <div class="cam-hint" id="cam-hint">Drag horizontally to orbit 360° &middot; Drag vertically to tilt &middot; Scroll to zoom</div>
+      <div class="cam-bottom-bar">
+        <div class="cam-bookmarks" id="cam-bookmarks">
+          <button data-bm="overview">&#127760; Full Plant</button>
+          <button data-bm="west">&#128229; West Docks</button>
+          <button data-bm="golden">&#127942; Golden Zone-A</button>
+          <button data-bm="hubs">&#9889; Charging Hubs</button>
+          <button data-bm="putwalls">&#128230; Put-Walls P1–P4</button>
+          <button data-bm="chase">&#127909; Zoom to AMR</button>
+        </div>
+        <div class="cam-hud-right">
+          <div class="zoom-pill">
+            <button id="zm-out" title="Zoom out">&minus;</button>
+            <b id="zm-lbl" style="min-width:36px;text-align:center;color:var(--cyan)">1.0&times;</b>
+            <button id="zm-in" title="Zoom in">+</button>
+          </div>
+          <div class="cam-hint" id="cam-hint">Scroll = Cursor Zoom &middot; Drag = Orbit &middot; Right/Shift+Drag or WASD = Pan &middot; Dbl-Click = Fly In</div>
+        </div>
+      </div>
     </div>
 
     <div class="dvr">
@@ -412,23 +514,30 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
     </form>
   </section>
 
-  <!-- Right Column: Multi-Tab Workbench -->
+  <!-- Right Column: Multi-Tab Battery & BMS Workbench -->
   <section class="card workbench">
     <div class="tabs" role="tablist">
-      <button class="on" data-tab="insp">Inspector &amp; Brain</button>
-      <button data-tab="fleet">30-AMR Fleet</button>
+      <button class="on" data-tab="insp">Inspector &amp; Cell</button>
+      <button data-tab="bms">&#128267; BMS &amp; Grid</button>
+      <button data-tab="fleet">30-AMR Packs</button>
       <button data-tab="lab">Policy &amp; Chaos</button>
-      <button data-tab="charts">Analytics</button>
+      <button data-tab="charts">Energy Charts</button>
     </div>
 
-    <!-- TAB 1: Auto-Spotlight Inspector + Bayesian Drain + Capability Auction -->
+    <!-- TAB 1: Auto-Spotlight Cell BMS + PoNR Survival + Bayesian Drain + Auction -->
     <div class="tab-pane on" id="pane-insp">
       <div class="subcard">
         <div class="card-h">
-          <h2>Self-Aware AMR Reasoning &amp; Survival Guard</h2>
+          <h2>Self-Aware BMS &amp; Survival Guard</h2>
           <button id="btn-spotlight" class="on" style="padding:2px 8px;font-size:10.5px" title="Automatically spotlight active robots until you click a specific one">Auto-Spotlight: ON</button>
         </div>
         <div class="thought-box" id="thought-box">Waiting for robot telemetry&hellip;</div>
+        <div class="bms-tiles" id="bms-tiles">
+          <div class="bms-tile"><div class="tk">Pack Voltage</div><div class="tv" id="bt-v">&ndash;</div><div class="ts" id="bt-vs">16S LiFePO4</div></div>
+          <div class="bms-tile"><div class="tk">Pack Current</div><div class="tv" id="bt-i">&ndash;</div><div class="ts" id="bt-is">Inverter</div></div>
+          <div class="bms-tile"><div class="tk">Cell Temp</div><div class="tv" id="bt-t">&ndash;</div><div class="ts" id="bt-ts">Limit 42&deg;C</div></div>
+          <div class="bms-tile"><div class="tk">Health (SoH)</div><div class="tv" id="bt-h">&ndash;</div><div class="ts" id="bt-hs">1.5 kWh</div></div>
+        </div>
         <div class="kv-grid" id="detail"></div>
         <div id="ponr-wrap" style="margin-top:6px">
           <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
@@ -454,7 +563,7 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
 
       <div class="subcard" style="flex:1;display:flex;flex-direction:column">
         <div class="card-h">
-          <h2>ROS 2 Auction Brain (EF Match + Risk Gate)</h2>
+          <h2>Battery-Aware Auction (EF + Risk + SoH + Temp)</h2>
           <span class="sub" id="exp-sub">&ndash;</span>
         </div>
         <div id="exp-meta" class="sub" style="margin-bottom:4px"></div>
@@ -462,53 +571,101 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
       </div>
     </div>
 
-    <!-- TAB 2: 30-Robot Fleet Matrix -->
+    <!-- TAB 2: Dedicated Battery Management System (BMS) & Microgrid Studio -->
+    <div class="tab-pane" id="pane-bms">
+      <div class="subcard">
+        <div class="card-h" style="margin-bottom:4px">
+          <h2>Fleet SoC Distribution (Anti-Herd Stagger)</h2>
+          <span class="sub" id="bms-sweet">&ndash;</span>
+        </div>
+        <div class="soc-bands" id="soc-bands"></div>
+        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
+            <span>Live 16S LiFePO4 <b style="color:var(--teal)">CC-CV Charge Curve (A)</b> &amp; <b style="color:var(--amber)">OCV (V)</b></span>
+            <span id="cccv-lbl">0–80% Fast CC &rarr; 80–100% CV Taper</span>
+          </div>
+          <svg class="chart-svg" id="ch-cccv" viewBox="0 0 340 96" style="height:96px"></svg>
+        </div>
+        <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line)">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)">
+            <span>First-Principles Regen: <b style="color:var(--green)">Mast m&middot;g&middot;&Delta;h</b> vs <b style="color:var(--cyan)">Wheel &frac12;mv&sup2;</b></span>
+            <span id="regen-split-lbl">&ndash;</span>
+          </div>
+          <div class="kw-bar" style="height:8px;margin-top:4px;display:flex;background:#162033" id="regen-split-bar"></div>
+          <div class="sub" style="font-size:10px;margin-top:3px;line-height:1.35">At 2 m/s aisle speeds, flat stops yield tiny micro-pulses (~0.08 Wh, saving brake pads &amp; resistor heat), while lowering Tier-2/3 pallets recovers ~0.9–1.9 Wh of gravity potential!</div>
+        </div>
+      </div>
+
+      <div class="subcard">
+        <div class="card-h" style="margin-bottom:3px">
+          <h2>Smart Charging &amp; Microgrid Controls</h2>
+          <span class="sub" id="grid-tot-lbl">&ndash;</span>
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>Hub Microgrid Transformer Cap (Demand-Response)</span><b id="lbl-grid">52 kW / hub</b></div>
+          <input type="range" id="sl-grid" min="15" max="80" step="1" value="52">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>Opportunity Charge Cutoff (Skip Slow &gt;82% CV Taper)</span><b id="lbl-res">80% SoC</b></div>
+          <input type="range" id="sl-res" min="60" max="100" step="2" value="80">
+        </div>
+        <div class="switch-grid">
+          <button class="sw-btn on" id="sw-stagger"><span>Anti-Herd Stagger</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-regen"><span>Regen Brake &amp; Mast</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-wave"><span>Surge &ge;64% Undock</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-cccv2"><span>CC-CV &gt;80% Taper</span><b>ON</b></button>
+        </div>
+        <div class="hub-grid" id="bms-hub-grid" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: 30-Robot Electro-Thermal Pack Matrix -->
     <div class="tab-pane" id="pane-fleet">
       <div class="card-h" style="margin-bottom:4px">
-        <h2>30 Mobile Manipulators</h2>
+        <h2>30 LiFePO4 Mobile Manipulator Packs</h2>
         <div class="seg">
-          <button id="sort-att" class="on">Attention First</button>
+          <button id="sort-att" class="on">Low SoC First</button>
           <button id="sort-id">By ID</button>
         </div>
       </div>
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>AMR</th><th>Hand</th><th>Strategy</th><th class="num">SoC</th><th></th><th>Order</th><th class="num">ETA</th><th class="num">Done</th></tr>
+            <tr><th>AMR</th><th>Hand</th><th>Mode</th><th class="num">SoC</th><th></th><th class="num">V / A</th><th class="num">Temp</th><th class="num">SoH</th><th>Order</th></tr>
           </thead>
           <tbody id="robots"></tbody>
         </table>
       </div>
     </div>
 
-    <!-- TAB 3: Plain-English Policy & Chaos Studio -->
+    <!-- TAB 4: Plain-English Policy & Chaos Studio -->
     <div class="tab-pane" id="pane-lab">
       <div class="subcard">
         <div class="guide-note">
-          <b>What is Policy?</b> It is the <b>decision rule</b> the ROS 2 Allocator uses to choose which robot gets each job. Switch modes below live to compare smart battery risk math against naive rules!
+          <b>Battery-Aware Swarm Policy:</b> Compare <b>Split Conformal + Censored Residuals + BMS</b> against Gaussian, Fixed-Reserve, or Battery-Blind dispatch live!
         </div>
-        <h2>Choose Brain Decision Policy</h2>
+        <h2>Choose Battery Allocation Policy</h2>
         <div class="preset-grid" style="margin-top:6px">
           <button class="preset-btn on" data-pol="flagship">
-            <b>1. Smart Risk + Learning (Best)</b>
-            <span>Matches robot hand (EF), guarantees &le;1% low-battery risk &amp; learns each robot's motor wear</span>
+            <b>1. Split Conformal + BMS (Best)</b>
+            <span>Distribution-free quantile + censored aborts, strict robot-only ECO, Kiva 1-way &amp; anti-herd BMS</span>
           </button>
           <button class="preset-btn" data-pol="risk_static">
-            <b>2. Smart Risk (No Learning)</b>
-            <span>Uses safety margin that grows with trip length, without learning individual robots</span>
+            <b>2. Parametric Gaussian Risk Gate</b>
+            <span>Normal–Normal Bayesian chance constraint without conformal heavy-tail quantile</span>
           </button>
           <button class="preset-btn" data-pol="fixed20">
-            <b>3. Simple 20% Rule</b>
-            <span>Old rule: just keep 20% battery left — under-budgets heavy cross-plant trips</span>
+            <b>3. Legacy Fixed 20% Reserve</b>
+            <span>Flat 20% rule — over-reserves short Golden picks &amp; under-budgets cross-warehouse hauls</span>
           </button>
           <button class="preset-btn" data-pol="unaware">
-            <b>4. Naive Greedy (No Safety)</b>
-            <span>Sends closest robot even at 3% battery — watch robots run out of juice in aisles!</span>
+            <b>4. Battery-Blind Greedy (Unsafe)</b>
+            <span>Disables battery &amp; PoNR safety — watch AMRs strand at 0% SoC in warehouse aisles!</span>
           </button>
         </div>
 
         <div class="slider-row">
-          <div class="top"><span>Safety Risk Limit (&epsilon;) — lower = more cautious</span><b id="lbl-eps">1.0%</b></div>
+          <div class="top"><span>Safety Risk Limit (&epsilon;) — lower = larger battery buffer</span><b id="lbl-eps">1.0%</b></div>
           <input type="range" id="sl-eps" min="0.001" max="0.15" step="0.001" value="0.01">
         </div>
         <div class="slider-row">
@@ -516,25 +673,27 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
           <input type="range" id="sl-rate" min="0.20" max="2.20" step="0.05" value="0.55">
         </div>
         <div class="slider-row">
-          <div class="top"><span>Active Fast Chargers per Hub</span><b id="lbl-chg">8 stalls / hub</b></div>
-          <input type="range" id="sl-chg" min="2" max="10" step="1" value="8">
+          <div class="top"><span>Active Fast Chargers per Hub</span><b id="lbl-chg">10 stalls / hub</b></div>
+          <input type="range" id="sl-chg" min="2" max="12" step="1" value="10">
         </div>
         <div class="slider-row">
-          <div class="top"><span>Mid-Trip Payload/Voltage Surprises</span><b id="lbl-surp">30%</b></div>
-          <input type="range" id="sl-surp" min="0" max="1.0" step="0.05" value="0.30">
+          <div class="top"><span>Mid-Trip Payload/Voltage Surprises</span><b id="lbl-surp">22%</b></div>
+          <input type="range" id="sl-surp" min="0" max="1.0" step="0.05" value="0.22">
         </div>
 
         <div class="switch-grid">
+          <button class="sw-btn on" id="sw-conformal"><span>Conformal Quantile</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-oneway"><span>Kiva 1-Way Aisles</span><b>ON</b></button>
           <button class="sw-btn on" id="sw-learn"><span>Learn Motor Drain</span><b>ON</b></button>
           <button class="sw-btn on" id="sw-queue"><span>Queue Next Job Early</span><b>ON</b></button>
           <button class="sw-btn on" id="sw-relay"><span>Split Long Trips (Relay)</span><b>ON</b></button>
-          <button class="sw-btn on" id="sw-cccv"><span>Realistic Slow &gt;80% Chg</span><b>ON</b></button>
+          <button class="sw-btn on" id="sw-cccv"><span>CC-CV &gt;80% Taper</span><b>ON</b></button>
         </div>
       </div>
 
       <div class="subcard">
         <div class="guide-note" style="border-left-color:var(--amber);background:rgba(245,158,11,0.08)">
-          <b>What is Chaos?</b> High-throughput warehouses hit real emergencies. Cut power to a charging hub below or use the top disaster buttons to see the ROS 2 swarm self-heal live!
+          <b>Hub Power Breakers &amp; Spills:</b> Trip any charging hub breaker below or trigger a microgrid cap / heatwave from the top bar to test swarm self-healing!
         </div>
         <div class="card-h" style="margin-bottom:4px">
           <h2>Charging Hub Breakers (4 Hubs)</h2>
@@ -544,24 +703,24 @@ tr.sel { background: rgba(77,163,255,0.18); box-shadow: inset 3px 0 var(--blue);
       </div>
     </div>
 
-    <!-- TAB 4: Analytics -->
+    <!-- TAB 5: Energy & BMS Analytics -->
     <div class="tab-pane" id="pane-charts">
       <div class="subcard">
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <h2>30-AMR Activity Mix (Last 4 Min)</h2>
+          <h2>30-AMR Power State Mix (Last 4 Min)</h2>
           <span class="sub"><b style="color:var(--blue)">&#9632;</b> Drive/Pick <b style="color:var(--amber)">&#9632;</b> Carry <b style="color:var(--teal)">&#9632;</b> Charge <b style="color:var(--idle)">&#9632;</b> Idle</span>
         </div>
         <svg class="chart-svg" id="ch-states" viewBox="0 0 340 110"></svg>
       </div>
       <div class="subcard">
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <h2>Mean Battery SoC % vs Open WMS Queue</h2>
-          <span class="sub"><b style="color:var(--teal)">&mdash;</b> SoC % &nbsp; <b style="color:var(--amber)">&mdash;</b> Queue</span>
+          <h2>Mean Pack SoC % vs Microgrid Load (kW)</h2>
+          <span class="sub"><b style="color:var(--teal)">&mdash;</b> SoC % &nbsp; <b style="color:var(--amber)">&mdash;</b> Grid kW</span>
         </div>
         <svg class="chart-svg" id="ch-perf" viewBox="0 0 340 110"></svg>
       </div>
       <div class="subcard">
-        <h2>Warehouse Energy Breakdown</h2>
+        <h2>Energy Utilization &amp; Regenerative Recovery</h2>
         <div class="ledger-bar" id="ledger-bar"></div>
         <div id="ledger-txt" class="sub" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px"></div>
       </div>
@@ -633,11 +792,11 @@ let LIM = {low:35, reserve:20, floor:5, resume:80};
 let MW = 1800, MH = 1000;
 const DELAY = 0.20;
 const ACTIVE = new Set(['EXECUTING','WORKING','CARRYING']);
-const GLYPH = {IDLE:'', EXECUTING:'▶', WORKING:'●', CARRYING:'■', RETURNING:'↩', CHARGING:'⚡', DEAD:'✕'};
-const STATE_LABEL = {IDLE:'Idle', EXECUTING:'Driving to rack/dock', WORKING:'Arm picking/placing', CARRYING:'Hauling tote/pallet', RETURNING:'Returning to hub', CHARGING:'Charging', DEAD:'Depleted'};
+const GLYPH = {IDLE:'', EXECUTING:'▶', WORKING:'●', CARRYING:'■', HANDOFF_WAIT:'🤝', RETURNING:'↩', CHARGING:'⚡', DEAD:'✕'};
+const STATE_LABEL = {IDLE:'Idle', EXECUTING:'Driving to rack/dock', WORKING:'Arm picking/placing', CARRYING:'Hauling tote/pallet', HANDOFF_WAIT:'Peer handoff rendezvous', RETURNING:'Returning to hub', CHARGING:'Charging', DEAD:'Depleted'};
 let KLABEL = {pick:'Rack Pick', transport:'WMS Haul', scan:'3D LiDAR Cycle-Count', restock:'Putaway'};
 
-const stateCol = s => s === 'CARRYING' ? C.amber : s === 'WORKING' ? C.cyan : s === 'EXECUTING' ? C.blue : (s === 'RETURNING' || s === 'CHARGING') ? C.teal : s === 'DEAD' ? C.red : C.idle;
+const stateCol = s => s === 'HANDOFF_WAIT' ? '#38bdf8' : s === 'CARRYING' ? C.amber : s === 'WORKING' ? C.cyan : s === 'EXECUTING' ? C.blue : (s === 'RETURNING' || s === 'CHARGING') ? C.teal : s === 'DEAD' ? C.red : C.idle;
 const battCol = b => b < LIM.reserve ? C.red : b < LIM.low ? C.amber : C.teal;
 const battCls = b => b < LIM.reserve ? 'crit' : b < LIM.low ? 'warn' : '';
 const post = (p, b) => fetch(p, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)}).then(r => r.json()).catch(() => ({ok:false}));
@@ -651,13 +810,16 @@ let KINDS_CAT = [];
 
 let viewMode = '3d';         // Start in glorious 3D Isometric Factory Twin!
 let toolMode = 'select';
+let camDragMode = 'orbit';   // 'orbit' | 'pan' for left-drag in 3D (Shift/Right-drag always pans)
 let placeStep = 'pickup', place = {};
 let sel = null, selTask = null, autoSpotlight = true, hoverObj = null;
 let sortMode = 'att';
-let showRoutes = true, showTrails = true, showHeat = false, showStations = true, followRobot = false;
+let showBmsHud = true, showAisles = true, showRoutes = true, showTrails = true, showHeat = false, showStations = true, followRobot = false;
 
-let cam = {zoom: 1.02, panX: 0, panY: 0, yaw: -0.50, pitch: 0.74};
+let cam = {zoom: 1.04, panX: 0, panY: 0, yaw: -0.48, pitch: 0.74};
+let camT = {zoom: 1.04, panX: 0, panY: 0, yaw: -0.48, pitch: 0.74};
 let drag = null;
+const keysHeld = new Set();
 
 const snaps = [];
 let clockOffset = null, lastOk = 0, sseActive = false;
@@ -702,13 +864,13 @@ function interpPos(r) {
   return [pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k];
 }
 
-/* ---------- 2D & 3D Projections ---------- */
-function screenToWorld2D(ev) {
+/* ---------- 2D & 3D Projections & Cursor-Anchored Zoom ---------- */
+function screenToWorld2D(ev, c = cam) {
   const rect = cv.getBoundingClientRect();
   const sx = (ev.clientX - rect.left) * (MW / rect.width);
   const sy = (ev.clientY - rect.top) * (MH / rect.height);
-  const cx = MW / 2 + cam.panX, cy = MH / 2 + cam.panY;
-  return [(sx - MW / 2) / cam.zoom + cx, (sy - MH / 2) / cam.zoom + cy];
+  const cx = MW / 2 + c.panX, cy = MH / 2 + c.panY;
+  return [(sx - MW / 2) / c.zoom + cx, (sy - MH / 2) / c.zoom + cy];
 }
 
 function project3D(wx, wy, wz = 0) {
@@ -725,18 +887,35 @@ function project3D(wx, wy, wz = 0) {
   return [sx, sy2, depth];
 }
 
-function screenToWorld3D(ev) {
+function screenToWorld3D(ev, c = cam) {
   const rect = cv.getBoundingClientRect();
   const sx = (ev.clientX - rect.left) * (MW / rect.width);
   const sy = (ev.clientY - rect.top) * (MH / rect.height);
-  const zScale = cam.zoom * 0.80;
+  const zScale = c.zoom * 0.80;
   const rx = (sx - MW / 2) / zScale;
-  const ry = (sy - MH * 0.53) / (zScale * Math.sin(cam.pitch));
-  const cy = Math.cos(-cam.yaw), syaw = Math.sin(-cam.yaw);
-  return [rx * cy - ry * syaw + MW / 2 + cam.panX, rx * syaw + ry * cy + MH / 2 + cam.panY];
+  const ry = (sy - MH * 0.53) / (zScale * Math.max(0.25, Math.sin(c.pitch)));
+  const cy = Math.cos(-c.yaw), syaw = Math.sin(-c.yaw);
+  return [rx * cy - ry * syaw + MW / 2 + c.panX, rx * syaw + ry * cy + MH / 2 + c.panY];
 }
 
-const eventToWorld = ev => viewMode === '3d' ? screenToWorld3D(ev) : screenToWorld2D(ev);
+const eventToWorld = (ev, c = cam) => viewMode === '3d' ? screenToWorld3D(ev, c) : screenToWorld2D(ev, c);
+
+function zoomAroundWorldPoint(wx, wy, nextZoom) {
+  const z0 = camT.zoom;
+  const z1 = Math.max(0.48, Math.min(7.5, nextZoom));
+  const ratio = z0 / z1;
+  camT.panX = Math.max(-980, Math.min(980, wx - MW / 2 - (wx - MW / 2 - camT.panX) * ratio));
+  camT.panY = Math.max(-620, Math.min(620, wy - MH / 2 - (wy - MH / 2 - camT.panY) * ratio));
+  camT.zoom = z1;
+}
+
+function flyTo(wx, wy, targetZoom = null, yaw = null, pitch = null) {
+  camT.panX = Math.max(-980, Math.min(980, wx - MW / 2));
+  camT.panY = Math.max(-620, Math.min(620, wy - MH / 2));
+  if (targetZoom != null) camT.zoom = Math.max(0.48, Math.min(7.5, targetZoom));
+  if (yaw != null && viewMode === '3d') camT.yaw = yaw;
+  if (pitch != null && viewMode === '3d') camT.pitch = pitch;
+}
 const px = n => n / (baseScale * (viewMode === '2d' ? cam.zoom : 1));
 
 function drawLabel(t, x, y, size = 11, fg = C.fg, align = 'left', weight = 650) {
@@ -837,30 +1016,53 @@ function draw3D(cur, nowSec) {
   });
 
   // Express Dual-Lane Floor Striping along Central Superhighway (y=412 Eastbound, y=588 Westbound)
-  drawLine3D(145, 412, 0.5, 1295, 412, 0.5, 'rgba(56,189,248,0.22)', 1.5);
-  drawLine3D(145, 588, 0.5, 1295, 588, 0.5, 'rgba(45,212,191,0.22)', 1.5);
+  drawLine3D(145, 412, 0.5, 1295, 412, 0.5, 'rgba(56,189,248,0.25)', 1.6);
+  drawLine3D(145, 588, 0.5, 1295, 588, 0.5, 'rgba(45,212,191,0.25)', 1.6);
   if (showStations) {
     const ebP = project3D(910, 412, 1), wbP = project3D(910, 588, 1);
-    drawLabel('EASTBOUND PICK EXPRESS ▶', ebP[0], ebP[1], 8.5, 'rgba(56,189,248,0.55)', 'center', 700);
-    drawLabel('◀ WESTBOUND BACKHAUL EXPRESS', wbP[0], wbP[1], 8.5, 'rgba(45,212,191,0.55)', 'center', 700);
+    drawLabel('EASTBOUND PICK EXPRESS ▶', ebP[0], ebP[1], 8.5, 'rgba(56,189,248,0.62)', 'center', 700);
+    drawLabel('◀ WESTBOUND BACKHAUL EXPRESS', wbP[0], wbP[1], 8.5, 'rgba(45,212,191,0.62)', 'center', 700);
   }
 
-  // Charging Hubs on Floor
+  // Kiva Alternating One-Way Vertical Rack Aisle Flow Chevrons (▲ Northbound / ▼ Southbound)
+  const owActive = ((cur.runtime && cur.runtime.cfg && cur.runtime.cfg.one_way_aisles) ?? 1) > 0;
+  if (showAisles && owActive && WH.aisle_lanes) {
+    const flowPhase = (nowSec * 36) % 90;
+    WH.aisle_lanes.forEach(ln => {
+      const isN = ln.dir === 'N';
+      const col = isN ? 'rgba(56,189,248,0.34)' : 'rgba(52,211,153,0.34)';
+      drawLine3D(ln.x, ln.y1, 0.4, ln.x, ln.y2, 0.4, isN ? 'rgba(56,189,248,0.14)' : 'rgba(52,211,153,0.14)', 1.1);
+      for (let d = 25; d < (ln.y2 - ln.y1) - 18; d += 90) {
+        const off = isN ? ((ln.y2 - ln.y1) - ((d + flowPhase) % (ln.y2 - ln.y1))) : ((d + flowPhase) % (ln.y2 - ln.y1));
+        const cy = ln.y1 + Math.max(14, Math.min(ln.y2 - ln.y1 - 14, off));
+        const tipY = isN ? cy - 9 : cy + 9;
+        const baseY = isN ? cy + 5 : cy - 5;
+        drawLine3D(ln.x - 8, baseY, 0.7, ln.x, tipY, 0.7, col, 1.6);
+        drawLine3D(ln.x + 8, baseY, 0.7, ln.x, tipY, 0.7, col, 1.6);
+      }
+    });
+  }
+
+  // Charging Hubs on Floor + Live Microgrid kW Telemetry
+  const bmsHubs = ((cur.runtime && cur.runtime.bms && cur.runtime.bms.hubs) || []);
   (cur.bases || []).forEach(b => {
     const off = !!b.disabled;
-    const pw = 200, ph = 80;
+    const hInfo = bmsHubs.find(x => x.id === b.id) || {};
+    const pw = 216, ph = 82;
     const hc = [project3D(b.x-pw/2,b.y-ph/2,0.6), project3D(b.x+pw/2,b.y-ph/2,0.6), project3D(b.x+pw/2,b.y+ph/2,0.6), project3D(b.x-pw/2,b.y+ph/2,0.6)];
     g.beginPath(); hc.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath();
-    g.fillStyle = off ? 'rgba(248,113,113,0.13)' : 'rgba(45,212,191,0.08)'; g.fill();
-    g.strokeStyle = off ? C.red : 'rgba(45,212,191,0.5)'; g.lineWidth = px(1.3); g.stroke();
+    g.fillStyle = off ? 'rgba(248,113,113,0.13)' : (hInfo.throttled ? 'rgba(245,158,11,0.12)' : 'rgba(45,212,191,0.08)'); g.fill();
+    g.strokeStyle = off ? C.red : (hInfo.throttled ? C.amber : 'rgba(45,212,191,0.5)'); g.lineWidth = px(1.3); g.stroke();
     (b.bays || []).forEach(st => {
       const p = project3D(st.x, st.y, 1);
       g.fillStyle = off ? 'rgba(248,113,113,0.35)' : st.occupied ? C.teal : 'rgba(45,212,191,0.3)';
       g.beginPath(); g.ellipse(p[0], p[1], 7 * cam.zoom, 4.5 * cam.zoom, 0, 0, Math.PI * 2); g.fill();
     });
-    if (showStations) {
-      const hp = project3D(b.x, b.y - ph/2 - 12, 3);
-      drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||8})`, hp[0], hp[1], 9.5, off ? C.red : '#5eead4', 'center', 700);
+    if (showStations || showBmsHud) {
+      const hp = project3D(b.x, b.y - ph/2 - 13, 3);
+      const kwTxt = showBmsHud && hInfo.cap_kw ? ` · ${(hInfo.kw||0).toFixed(0)}/${hInfo.cap_kw.toFixed(0)}kW` : '';
+      drawLabel(off ? `HUB ${b.id+1} OFFLINE` : `HUB ${b.id+1} (${b.charging_count||0}/${b.active_chargers||10})${kwTxt}`,
+        hp[0], hp[1], 9.5, off ? C.red : (hInfo.throttled ? '#fcd34d' : '#5eead4'), 'center', 700);
     }
   });
 
@@ -869,9 +1071,16 @@ function draw3D(cur, nowSec) {
   // Routed A* Paths on Floor
   if (showRoutes) {
     cur.robots.forEach(r => {
-      if (!r.path || !r.path.length) return;
       const [rx, ry] = interpPos(r);
       const emph = r.id === sel;
+      if (r.state === 'HANDOFF_WAIT' && r.return_path && r.return_path.length) {
+        const rpts = [[rx, ry], ...r.return_path].map(p => project3D(p[0], p[1], 1.5));
+        g.save();
+        g.strokeStyle = 'rgba(45,212,191,0.45)'; g.lineWidth = px(1.4); g.setLineDash([px(5), px(5)]);
+        g.beginPath(); rpts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+        g.restore();
+      }
+      if (!r.path || !r.path.length) return;
       const pts = [[rx, ry], ...r.path].map(p => project3D(p[0], p[1], 1.5));
       g.strokeStyle = emph ? C.fg : r.carrying ? 'rgba(245,158,11,0.48)' : r.state === 'RETURNING' ? 'rgba(45,212,191,0.4)' : 'rgba(77,163,255,0.34)';
       g.lineWidth = px(emph ? 2.6 : 1.2);
@@ -990,18 +1199,57 @@ function draw3D(cur, nowSec) {
     }
   });
 
-  // 4. Hazard Blockades & Dropped Handoff Rescue Crates in 3D
+  // 4. Peer-to-Peer Rendezvous Handoffs & Hazard Blockades in 3D
+  const handoffDonors3D = (cur.runtime && cur.runtime.handoff_donors) || {};
   (cur.tasks || []).forEach(t => {
     if (!t.relocated || (t.status !== 'Pending' && t.status !== 'Assigned')) return;
+    const reliefBot = cur.robots.find(r => r.task === t.id && r.state !== 'DEAD');
+    // Once the relief AMR has loaded the cargo onto its deck, never draw a duplicate crate on the floor!
+    if (reliefBot && reliefBot.carrying) return;
+    const donorId = handoffDonors3D[String(t.id)];
+    const donorBot = cur.robots.find(r =>
+      (donorId && r.id === donorId && r.state === 'HANDOFF_WAIT') ||
+      (r.state === 'HANDOFF_WAIT' && Math.hypot(r.x - t.x, r.y - t.y) < 62)
+    );
+    if (donorBot) {
+      const [dx, dy] = interpPos(donorBot);
+      const dDepth = project3D(dx, dy, 4)[2];
+      items.push({depth: dDepth - 2, draw: () => {
+        const pD = project3D(dx, dy, 1.5);
+        const pulse = (21 + 5 * Math.sin(nowSec * 6)) * cam.zoom;
+        g.strokeStyle = 'rgba(56,189,248,0.85)'; g.lineWidth = px(2.0);
+        g.beginPath(); g.ellipse(pD[0], pD[1], pulse, pulse * 0.56, 0, 0, Math.PI * 2); g.stroke();
+        if (reliefBot) {
+          const [rx, ry] = interpPos(reliefBot);
+          const distP = Math.hypot(rx - dx, ry - dy);
+          const pR = project3D(rx, ry, 5);
+          const pMid = project3D((dx + rx) / 2, (dy + ry) / 2, distP < 56 ? 26 : 14);
+          g.save();
+          g.strokeStyle = distP < 56 ? 'rgba(52,211,153,0.95)' : 'rgba(56,189,248,0.82)';
+          g.lineWidth = px(distP < 56 ? 2.6 : 1.9);
+          g.setLineDash([px(7), px(5)]);
+          g.lineDashOffset = -px((nowSec * 38) % 24);
+          g.beginPath(); g.moveTo(pR[0], pR[1]); g.quadraticCurveTo(pMid[0], pMid[1], pD[0], pD[1]); g.stroke();
+          g.restore();
+          const lblP = project3D(dx, dy, 42);
+          const tag = distP < 56
+            ? `🤝 R${donorBot.id} ➔ R${reliefBot.id} PASSING T${t.id}`
+            : `🤝 R${donorBot.id} HOLDING T${t.id} · R${reliefBot.id} EN ROUTE`;
+          drawLabel(tag, lblP[0], lblP[1], 9.6, distP < 56 ? '#6ee7b7' : '#7dd3fc', 'center', 700);
+        } else {
+          const lblP = project3D(dx, dy, 42);
+          drawLabel(`🤝 R${donorBot.id} HOLDING T${t.id} FOR PEER`, lblP[0], lblP[1], 9.4, '#fde68a', 'center', 700);
+        }
+      }});
+      return;
+    }
+    // Rare safety-timeout fallback: tidy industrial transfer stand while awaiting relief pickup
     const d = project3D(t.x, t.y, 12)[2];
     items.push({depth: d, draw: () => {
-      const p0 = project3D(t.x, t.y, 1);
-      const pulse = (18 + 6 * Math.sin(nowSec * 6)) * cam.zoom;
-      g.strokeStyle = 'rgba(248,113,113,0.75)'; g.lineWidth = px(2);
-      g.beginPath(); g.ellipse(p0[0], p0[1], pulse, pulse * 0.55, 0, 0, Math.PI * 2); g.stroke();
-      drawBox3D(t.x - 8, t.y - 8, 16, 16, 0, 14, PART_COL[t.part] || '#fbbf24', '#7f1d1d', '#991b1b', '#fecaca');
-      const lp = project3D(t.x, t.y, 24);
-      drawLabel(`🆘 T${t.id} RESCUE`, lp[0], lp[1], 9.5, '#fca5a5', 'center', 700);
+      drawBox3D(t.x - 11, t.y - 11, 22, 22, 0, 5, '#1e293b', '#0f172a', '#1e293b', '#38bdf8');
+      drawBox3D(t.x - 7.5, t.y - 7.5, 15, 15, 5, 17, PART_COL[t.part] || '#fbbf24', '#1e293b', '#334155', '#bae6fd');
+      const lp = project3D(t.x, t.y, 26);
+      drawLabel(reliefBot ? `⇄ T${t.id} ➔ R${reliefBot.id}` : `⇄ T${t.id} STAGE`, lp[0], lp[1], 9.0, '#7dd3fc', 'center', 700);
     }});
   });
   (cur.blockades || WH.blockades || []).forEach(b => {
@@ -1024,6 +1272,18 @@ function draw3D(cur, nowSec) {
         const col = stateCol(r.state);
         const efCol = EF_COL[r.ef] || C.blue;
         const radX = 12 * cam.zoom * 0.85, radY = radX * Math.max(0.38, Math.sin(cam.pitch));
+
+        // Soft Ambient Ground Shadow + Moving LiDAR Safety Cone
+        g.fillStyle = 'rgba(3,6,12,0.52)';
+        g.beginPath(); g.ellipse(pBot[0] + radX*0.14, pBot[1] + radY*0.22, radX * 1.38, radY * 1.38, 0, 0, Math.PI * 2); g.fill();
+        if ((ACTIVE.has(r.state) || r.state === 'RETURNING') && r.state !== 'WORKING') {
+          const hd = r.arm_angle || 0;
+          const c0 = project3D(rx, ry, 2);
+          const cA = project3D(rx + Math.cos(hd - 0.36) * 34, ry + Math.sin(hd - 0.36) * 34, 2);
+          const cB = project3D(rx + Math.cos(hd + 0.36) * 34, ry + Math.sin(hd + 0.36) * 34, 2);
+          g.fillStyle = r.strategy === 'ECO_CONSERVE' ? 'rgba(52,211,153,0.14)' : 'rgba(56,189,248,0.13)';
+          g.beginPath(); g.moveTo(c0[0], c0[1]); g.lineTo(cA[0], cA[1]); g.lineTo(cB[0], cB[1]); g.closePath(); g.fill();
+        }
 
         if (r.state === 'CHARGING') {
           const beamTop = project3D(rx, ry, 42);
@@ -1103,11 +1363,30 @@ function draw3D(cur, nowSec) {
           drawBox3D(tipX - 6, tipY - 6, 12, 12, tipZ - 3, tipZ + 7, pCol, '#1e293b', '#334155', '#fff');
         }
 
+        // Regen Emerald Pulse or Thermal Amber Ring in BMS HUD mode
+        if (showBmsHud && r.cphase === 'REGEN') {
+          g.strokeStyle = 'rgba(52,211,153,0.85)'; g.lineWidth = px(2.0);
+          g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.68, radY * 1.68, 0, 0, Math.PI * 2); g.stroke();
+        } else if (showBmsHud && (r.temp || 24) >= 39.5) {
+          g.strokeStyle = 'rgba(251,146,60,0.85)'; g.lineWidth = px(2.0);
+          g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.68, radY * 1.68, 0, 0, Math.PI * 2); g.stroke();
+        }
+
         if (r.id === sel) {
           g.strokeStyle = C.fg; g.lineWidth = px(2.2);
-          g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.7, radY * 1.7, 0, 0, Math.PI * 2); g.stroke();
-          const lblP = project3D(rx, ry, 34);
-          drawLabel(`R${r.id} [${EF_SHORT[r.ef]||''}] · ${Math.round(r.battery)}%`, lblP[0], lblP[1], 11, C.fg, 'center', 700);
+          g.beginPath(); g.ellipse(pBot[0], pBot[1], radX * 1.75, radY * 1.75, 0, 0, Math.PI * 2); g.stroke();
+          const lblP = project3D(rx, ry, 36);
+          const bmsSub = showBmsHud ? ` · ${(r.volt||52.4).toFixed(1)}V ${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(0)}A ${(r.temp||24).toFixed(0)}°C` : '';
+          drawLabel(`R${r.id} · ${Math.round(r.battery)}%${bmsSub}`, lblP[0], lblP[1], 10.8, C.fg, 'center', 700);
+        } else if (cam.zoom >= 1.9 && showBmsHud) {
+          // Close-up Macro Zoom LOD: crisp live cell telemetry right above each AMR!
+          const lblP = project3D(rx, ry, 30);
+          const macro = `R${r.id} · ${Math.round(r.battery)}% · ${(r.volt||52.4).toFixed(1)}V ${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(0)}A`;
+          drawLabel(macro, lblP[0], lblP[1], 9.4, r.cphase === 'REGEN' ? '#6ee7b7' : battCol(r.battery), 'center', 700);
+        } else if (showBmsHud) {
+          const lblP = project3D(rx, ry, 26);
+          const tag = r.cphase === 'REGEN' ? `R${r.id} ♻${Math.round(r.battery)}%` : `R${r.id}·${Math.round(r.battery)}%`;
+          drawLabel(tag, lblP[0], lblP[1], 8.6, r.cphase === 'REGEN' ? '#6ee7b7' : battCol(r.battery), 'center', 650);
         } else if (showStations) {
           const lblP = project3D(rx, ry, 25);
           drawLabel(`R${r.id}`, lblP[0], lblP[1], 9, C.mute, 'center');
@@ -1118,6 +1397,16 @@ function draw3D(cur, nowSec) {
 
   items.sort((a, b) => a.depth - b.depth);
   items.forEach(it => it.draw());
+
+  // 3D Orientation Compass Gimbal in Top-Right of Canvas
+  const gx = MW - 46, gy = 44, gr = 24;
+  g.fillStyle = 'rgba(9,13,22,0.82)'; g.strokeStyle = 'rgba(77,163,255,0.45)'; g.lineWidth = px(1.2);
+  g.beginPath(); g.arc(gx, gy, gr, 0, Math.PI * 2); g.fill(); g.stroke();
+  [['N',0,-1,'#38bdf8'],['E',1,0,'#94a3b8'],['S',0,1,'#64748b'],['W',-1,0,'#94a3b8']].forEach(([lbl, dx, dy, col]) => {
+    const rx = dx * Math.cos(cam.yaw) - dy * Math.sin(cam.yaw);
+    const ry = (dx * Math.sin(cam.yaw) + dy * Math.cos(cam.yaw)) * Math.max(0.45, Math.sin(cam.pitch));
+    drawLabel(lbl, gx + rx * (gr - 7), gy + ry * (gr - 7), 8.2, col, 'center', 750);
+  });
   g.restore();
 }
 
@@ -1161,6 +1450,23 @@ function draw2D(cur, nowSec) {
     g.setLineDash([px(6), px(6)]); g.strokeRect(z.x, z.y, z.w, z.h); g.setLineDash([]);
     if (showStations) drawLabel(z.label, z.x + 10, z.y + 14, 9.5, isGold ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.6)', 'left', 700);
   });
+
+  // 2D Kiva Alternating One-Way Aisle Chevrons
+  const ow2d = ((cur.runtime && cur.runtime.cfg && cur.runtime.cfg.one_way_aisles) ?? 1) > 0;
+  if (showAisles && ow2d && WH.aisle_lanes) {
+    const flowPhase = (nowSec * 36) % 90;
+    WH.aisle_lanes.forEach(ln => {
+      const isN = ln.dir === 'N';
+      g.strokeStyle = isN ? 'rgba(56,189,248,0.34)' : 'rgba(52,211,153,0.34)';
+      g.lineWidth = px(1.6);
+      for (let d = 25; d < (ln.y2 - ln.y1) - 18; d += 90) {
+        const off = isN ? ((ln.y2 - ln.y1) - ((d + flowPhase) % (ln.y2 - ln.y1))) : ((d + flowPhase) % (ln.y2 - ln.y1));
+        const cy = ln.y1 + Math.max(14, Math.min(ln.y2 - ln.y1 - 14, off));
+        const tipY = isN ? cy - 8 : cy + 8, baseY = isN ? cy + 5 : cy - 5;
+        g.beginPath(); g.moveTo(ln.x - 7, baseY); g.lineTo(ln.x, tipY); g.lineTo(ln.x + 7, baseY); g.stroke();
+      }
+    });
+  }
 
   const fac = (cur.runtime && cur.runtime.factory) || null;
 
@@ -1249,15 +1555,36 @@ function draw2D(cur, nowSec) {
     });
   }
 
-  // Dropped Handoff Rescue Beacons in 2D
+  // Peer-to-Peer Rendezvous Handoffs in 2D
+  const handoffDonors2D = (cur.runtime && cur.runtime.handoff_donors) || {};
   (cur.tasks || []).forEach(t => {
     if (!t.relocated || (t.status !== 'Pending' && t.status !== 'Assigned')) return;
-    const pulse = 14 + 5 * Math.sin(nowSec * 6);
-    g.strokeStyle = C.red; g.lineWidth = px(2);
-    g.beginPath(); g.arc(t.x, t.y, pulse, 0, Math.PI * 2); g.stroke();
+    const reliefBot = cur.robots.find(r => r.task === t.id && r.state !== 'DEAD');
+    if (reliefBot && reliefBot.carrying) return;
+    const donorId = handoffDonors2D[String(t.id)];
+    const donorBot = cur.robots.find(r =>
+      (donorId && r.id === donorId && r.state === 'HANDOFF_WAIT') ||
+      (r.state === 'HANDOFF_WAIT' && Math.hypot(r.x - t.x, r.y - t.y) < 62)
+    );
+    if (donorBot) {
+      const [dx, dy] = interpPos(donorBot);
+      const pulse = 17 + 4 * Math.sin(nowSec * 6);
+      g.strokeStyle = '#38bdf8'; g.lineWidth = px(2);
+      g.beginPath(); g.arc(dx, dy, pulse, 0, Math.PI * 2); g.stroke();
+      if (reliefBot) {
+        const [rx, ry] = interpPos(reliefBot);
+        drawPolyline2D([[rx, ry], [dx, dy]], '#38bdf8', 2.0, [6, 5], dashFlow, true);
+        drawLabel(`🤝 R${donorBot.id}➔R${reliefBot.id}`, dx, dy - 22, 10, '#7dd3fc', 'center', 700);
+      } else {
+        drawLabel(`🤝 R${donorBot.id} HOLD`, dx, dy - 22, 10, '#fde68a', 'center', 700);
+      }
+      return;
+    }
+    g.strokeStyle = '#38bdf8'; g.lineWidth = px(1.8);
+    g.strokeRect(t.x - 8, t.y - 8, 16, 16);
     g.fillStyle = PART_COL[t.part] || C.amber;
-    g.fillRect(t.x - 6, t.y - 6, 12, 12);
-    drawLabel(`🆘 T${t.id}`, t.x, t.y - 18, 10, '#fca5a5', 'center', 700);
+    g.fillRect(t.x - 5.5, t.y - 5.5, 11, 11);
+    drawLabel(reliefBot ? `⇄ T${t.id}➔R${reliefBot.id}` : `⇄ T${t.id}`, t.x, t.y - 16, 9.5, '#7dd3fc', 'center', 700);
   });
 
   // Robots + 2D Extending Robotic Arm!
@@ -1295,23 +1622,61 @@ function draw2D(cur, nowSec) {
 
 function frame(tsMs) {
   const cur = activeState();
+  // Keyboard WASD / Arrow / QE Free-Roam Camera Glide
+  if (keysHeld.size && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') {
+    const step = 11.0 / Math.max(0.55, cam.zoom);
+    let kx = 0, ky = 0;
+    if (keysHeld.has('KeyA') || keysHeld.has('ArrowLeft')) kx -= 1;
+    if (keysHeld.has('KeyD') || keysHeld.has('ArrowRight')) kx += 1;
+    if (keysHeld.has('KeyW') || keysHeld.has('ArrowUp')) ky -= 1;
+    if (keysHeld.has('KeyS') || keysHeld.has('ArrowDown')) ky += 1;
+    if (kx || ky) {
+      followRobot = false; $('t-follow').classList.remove('on');
+      if (viewMode === '3d') {
+        const cy = Math.cos(-camT.yaw), sy = Math.sin(-camT.yaw);
+        camT.panX = Math.max(-980, Math.min(980, camT.panX + (kx * cy - ky * sy) * step));
+        camT.panY = Math.max(-620, Math.min(620, camT.panY + (kx * sy + ky * cy) * step));
+      } else {
+        camT.panX = Math.max(-980, Math.min(980, camT.panX + kx * step));
+        camT.panY = Math.max(-620, Math.min(620, camT.panY + ky * step));
+      }
+    }
+    if (viewMode === '3d') {
+      if (keysHeld.has('KeyQ')) camT.yaw -= 0.022;
+      if (keysHeld.has('KeyE')) camT.yaw += 0.022;
+    }
+  }
+
   if (followRobot && sel != null) {
     const sr = cur.robots.find(r => r.id === sel);
     if (sr) {
       const [rx, ry] = interpPos(sr);
-      cam.panX += ((rx - MW / 2) - cam.panX) * 0.12;
-      cam.panY += ((ry - MH / 2) - cam.panY) * 0.12;
+      camT.panX = rx - MW / 2;
+      camT.panY = ry - MH / 2;
     }
   }
+
+  // Smooth spring camera damping for buttery zoom & fly-to transitions
+  const kLerp = drag ? 0.55 : 0.22;
+  cam.zoom += (camT.zoom - cam.zoom) * kLerp;
+  cam.panX += (camT.panX - cam.panX) * kLerp;
+  cam.panY += (camT.panY - cam.panY) * kLerp;
+  cam.yaw += (camT.yaw - cam.yaw) * kLerp;
+  cam.pitch += (camT.pitch - cam.pitch) * kLerp;
+
+  const zmEl = $('zm-lbl');
+  if (zmEl) zmEl.innerHTML = `${cam.zoom.toFixed(1)}&times;`;
+
   if (viewMode === '3d') draw3D(cur, tsMs / 1000);
   else draw2D(cur, tsMs / 1000);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-/* ---------- Viewport Interaction ---------- */
+/* ---------- Viewport Interaction (Cursor-Anchored Zoom + Free-Roam Pan/Orbit + Fly-To) ---------- */
 function hitTest(wx, wy, cur) {
-  let best = null, bd = 28;
+  const tolR = Math.max(16, 28 / Math.sqrt(cam.zoom));
+  let best = null, bd = tolR;
   cur.robots.forEach(r => {
     const [rx, ry] = interpPos(r), d = Math.hypot(rx - wx, ry - wy);
     if (d < bd) { bd = d; best = {robot: r}; }
@@ -1337,26 +1702,55 @@ function hitTest(wx, wy, cur) {
 
 cv.addEventListener('wheel', ev => {
   ev.preventDefault();
-  cam.zoom = Math.max(0.55, Math.min(3.5, cam.zoom * (ev.deltaY < 0 ? 1.12 : 0.89)));
+  followRobot = false; $('t-follow').classList.remove('on');
+  const [wx, wy] = eventToWorld(ev, camT);
+  const delta = Math.max(-120, Math.min(120, ev.deltaY));
+  const factor = Math.exp(-delta * 0.0018);
+  zoomAroundWorldPoint(wx, wy, camT.zoom * factor);
 }, {passive: false});
 
+cv.addEventListener('dblclick', ev => {
+  ev.preventDefault();
+  const cur = activeState();
+  const [wx, wy] = eventToWorld(ev, camT);
+  const h = hitTest(wx, wy, cur);
+  if (h && h.robot) {
+    pinRobot(h.robot.id);
+    const [rx, ry] = interpPos(h.robot);
+    followRobot = true; $('t-follow').classList.add('on');
+    flyTo(rx, ry, Math.max(camT.zoom, 3.1));
+    return;
+  }
+  followRobot = false; $('t-follow').classList.remove('on');
+  flyTo(Math.max(40, Math.min(MW - 40, wx)), Math.max(40, Math.min(MH - 40, wy)), Math.min(6.5, Math.max(camT.zoom * 1.65, 2.45)));
+});
+
 cv.addEventListener('mousedown', ev => {
-  if (ev.button !== 0) return;
-  drag = {sx:ev.clientX, sy:ev.clientY, moved:false, panX:cam.panX, panY:cam.panY, yaw:cam.yaw, pitch:cam.pitch};
+  if (ev.button !== 0 && ev.button !== 1 && ev.button !== 2) return;
+  const forcePan = ev.button === 1 || ev.button === 2 || ev.shiftKey || camDragMode === 'pan' || viewMode === '2d';
+  drag = {sx:ev.clientX, sy:ev.clientY, moved:false, isPan:forcePan, button:ev.button,
+          panX:camT.panX, panY:camT.panY, yaw:camT.yaw, pitch:camT.pitch};
 });
 
 window.addEventListener('mousemove', ev => {
   if (drag) {
     const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
-    if (drag.moved && toolMode === 'select') {
+    if (drag.moved && (toolMode === 'select' || drag.button !== 0)) {
       followRobot = false; $('t-follow').classList.remove('on');
-      if (viewMode === '3d') {
-        cam.yaw = drag.yaw + dx * 0.0065;
-        cam.pitch = Math.max(0.35, Math.min(1.25, drag.pitch + dy * 0.005));
+      if (viewMode === '3d' && !drag.isPan) {
+        camT.yaw = drag.yaw + dx * 0.0062;
+        camT.pitch = Math.max(0.32, Math.min(1.32, drag.pitch + dy * 0.005));
+      } else if (viewMode === '3d') {
+        const zScale = camT.zoom * 0.80 * baseScale;
+        const drx = -dx / zScale;
+        const dry = -dy / (zScale * Math.max(0.28, Math.sin(camT.pitch)));
+        const cy = Math.cos(-camT.yaw), sy = Math.sin(-camT.yaw);
+        camT.panX = Math.max(-980, Math.min(980, drag.panX + (drx * cy - dry * sy)));
+        camT.panY = Math.max(-620, Math.min(620, drag.panY + (drx * sy + dry * cy)));
       } else {
-        cam.panX = Math.max(-700, Math.min(700, drag.panX - dx / (baseScale * cam.zoom)));
-        cam.panY = Math.max(-450, Math.min(450, drag.panY - dy / (baseScale * cam.zoom)));
+        camT.panX = Math.max(-980, Math.min(980, drag.panX - dx / (baseScale * camT.zoom)));
+        camT.panY = Math.max(-620, Math.min(620, drag.panY - dy / (baseScale * camT.zoom)));
       }
     }
     return;
@@ -1373,8 +1767,10 @@ window.addEventListener('mousemove', ev => {
   tip.style.top = Math.min(window.innerHeight - 120, ev.clientY + 14) + 'px';
   if (h.robot) {
     const r = h.robot;
-    tip.innerHTML = `<b>AMR R${r.id}</b> ${efBadge(r.ef)} &middot; ${STATE_LABEL[r.state] || r.state}<br>SoC <b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> &middot; ${r.workload} deliveries` +
-      (r.part ? `<br>Part: <b>${PART_NAME[r.part] || r.part}</b> (Tier ${r.tier || 1})` : '');
+    tip.innerHTML = `<b>AMR R${r.id}</b> ${efBadge(r.ef)} &middot; ${stratBadge(r.strategy)}<br>` +
+      `SoC <b class="${battCls(r.battery)}">${r.battery.toFixed(1)}%</b> (PoNR &ge;${(r.ret_res||10).toFixed(0)}%) &middot; SoH <b>${(r.soh||100).toFixed(1)}%</b><br>` +
+      `BMS: <b>${(r.volt||52.4).toFixed(2)}V</b> &middot; <b>${(r.amp||0)>=0?'+':''}${(r.amp||0).toFixed(1)}A</b> &middot; <b>${(r.temp||24).toFixed(1)}&deg;C</b>` +
+      (r.regen > 0 ? ` &middot; <span style="color:var(--green)">&#9851; ${r.regen.toFixed(1)}Wh</span>` : '');
   } else if (h.task) {
     const k = h.task;
     tip.innerHTML = `<b>Order T${k.id}</b> ${efBadge(k.ef)} &middot; ${k.status}<br>${esc((k.from_label||'') + (k.to_label ? ' → '+k.to_label : ''))}`;
@@ -1388,8 +1784,9 @@ window.addEventListener('mousemove', ev => {
 window.addEventListener('mouseup', ev => {
   if (!drag) return;
   const wasDrag = drag.moved;
+  const btn = drag.button;
   drag = null;
-  if (wasDrag || ev.target !== cv) return;
+  if (wasDrag || btn !== 0 || ev.target !== cv) return;
   const cur = activeState();
   const [rawX, rawY] = eventToWorld(ev);
   const wx = Math.max(25, Math.min(MW - 25, Math.round(rawX)));
@@ -1484,13 +1881,26 @@ document.querySelectorAll('.tabs button').forEach(b => {
   };
 });
 
+$('btn-guide').onclick = () => {
+  const st = $('story-strip');
+  const hidden = st.classList.toggle('hidden');
+  $('btn-guide').classList.toggle('on', !hidden);
+};
+
+document.querySelectorAll('#cam-drag-mode button').forEach(b => {
+  b.onclick = () => {
+    camDragMode = b.dataset.cm;
+    document.querySelectorAll('#cam-drag-mode button').forEach(x => x.classList.toggle('on', x === b));
+  };
+});
+
 document.querySelectorAll('#view-mode button').forEach(b => {
   b.onclick = () => {
     viewMode = b.dataset.v;
     document.querySelectorAll('#view-mode button').forEach(x => x.classList.toggle('on', x === b));
     $('cam-hint').textContent = viewMode === '3d'
-      ? 'Drag horizontally to orbit 360° · Drag vertically to tilt · Scroll to zoom'
-      : 'Scroll to zoom · Drag to pan · Click robot/task/hub to inspect';
+      ? 'Scroll = Zoom to Cursor · Drag = Orbit · Right/Shift+Drag or WASD = Pan · Dbl-Click = Fly In'
+      : 'Scroll = Zoom to Cursor · Drag or WASD = Pan · Dbl-Click = Fly In';
   };
 });
 
@@ -1503,12 +1913,51 @@ function setToolMode(m) {
 document.querySelectorAll('#tool-mode button').forEach(b => b.onclick = () => setToolMode(b.dataset.m));
 
 function bindToggle(id, get, set) { $(id).onclick = () => { set(!get()); $(id).classList.toggle('on', get()); }; }
+bindToggle('t-bms', () => showBmsHud, v => showBmsHud = v);
+bindToggle('t-aisles', () => showAisles, v => showAisles = v);
 bindToggle('t-routes', () => showRoutes, v => showRoutes = v);
 bindToggle('t-trails', () => showTrails, v => showTrails = v);
 bindToggle('t-heat', () => showHeat, v => showHeat = v);
 bindToggle('t-stations', () => showStations, v => showStations = v);
-bindToggle('t-follow', () => followRobot, v => followRobot = v);
-$('t-reset-cam').onclick = () => { cam = {zoom:1.02, panX:0, panY:0, yaw:-0.50, pitch:0.74}; followRobot = false; $('t-follow').classList.remove('on'); };
+bindToggle('t-follow', () => followRobot, v => {
+  followRobot = v;
+  if (v && camT.zoom < 1.8) camT.zoom = 2.35;
+});
+$('t-reset-cam').onclick = () => {
+  camT = {zoom:1.04, panX:0, panY:0, yaw:-0.48, pitch:0.74};
+  followRobot = false; $('t-follow').classList.remove('on');
+};
+$('zm-in').onclick = () => { camT.zoom = Math.min(7.5, camT.zoom * 1.28); };
+$('zm-out').onclick = () => { camT.zoom = Math.max(0.48, camT.zoom / 1.28); };
+
+const CAM_BOOKMARKS = {
+  overview: {x: 900, y: 500, z: 1.04, yaw: -0.48, pitch: 0.74},
+  west:     {x: 260, y: 490, z: 2.35, yaw: -0.36, pitch: 0.68},
+  golden:   {x: 995, y: 265, z: 2.55, yaw: -0.42, pitch: 0.66},
+  hubs:     {x: 840, y: 495, z: 2.30, yaw: -0.18, pitch: 0.72},
+  putwalls: {x: 1445, y: 495, z: 2.25, yaw: -0.58, pitch: 0.68},
+};
+document.querySelectorAll('#cam-bookmarks button').forEach(b => {
+  b.onclick = () => {
+    const k = b.dataset.bm;
+    if (k === 'chase') {
+      const cur = activeState();
+      const sr = (cur.robots || []).find(r => r.id === sel) || (cur.robots || [])[0];
+      if (sr) {
+        sel = sr.id;
+        followRobot = true; $('t-follow').classList.add('on');
+        const [rx, ry] = interpPos(sr);
+        flyTo(rx, ry, 3.15, -0.45, 0.64);
+      }
+      return;
+    }
+    const bm = CAM_BOOKMARKS[k];
+    if (bm) {
+      followRobot = false; $('t-follow').classList.remove('on');
+      flyTo(bm.x, bm.y, bm.z, bm.yaw, bm.pitch);
+    }
+  };
+});
 
 document.querySelectorAll('#speed button').forEach(b => b.onclick = () => post('/api/speed', {speed: +b.dataset.s}));
 $('auto').onclick = () => post('/api/autogen', {enabled: !(S.stats && S.stats.auto_gen)});
@@ -1543,34 +1992,44 @@ setInterval(() => {
 }, 120);
 
 const POLICY_PRESETS = {
-  flagship: {patch:{battery_aware:1, risk_epsilon:0.01, learn_drain:1, queue_ahead:1, relay_split:1}, label:'Policy -> Smart Risk + Learning (EF-Matched)'},
-  risk_static: {patch:{battery_aware:1, risk_epsilon:0.01, learn_drain:0, queue_ahead:1, relay_split:1}, label:'Policy -> Smart Risk Gate (No Learning)'},
-  fixed20: {patch:{battery_aware:1, risk_epsilon:0.0, reserve:20, learn_drain:0, queue_ahead:1, relay_split:1}, label:'Policy -> Simple 20% Reserve Rule'},
-  unaware: {patch:{battery_aware:0, queue_ahead:0, relay_split:0}, label:'Policy -> Naive Greedy (Battery Gate OFF)'},
+  flagship: {patch:{battery_aware:1, risk_epsilon:0.01, risk_method:1, one_way_aisles:1, learn_drain:1, queue_ahead:1, relay_split:1, stagger_charge:1, regen_eff:0.30, peak_wave_discharge:1}, label:'Policy -> Split Conformal + BMS + Kiva One-Way'},
+  risk_static: {patch:{battery_aware:1, risk_epsilon:0.01, risk_method:0, learn_drain:1, queue_ahead:1, relay_split:1, stagger_charge:1}, label:'Policy -> Parametric Bayesian Gaussian Gate'},
+  fixed20: {patch:{battery_aware:1, risk_epsilon:0.0, risk_method:0, reserve:20, learn_drain:0, queue_ahead:1, relay_split:1, stagger_charge:0}, label:'Policy -> Legacy Fixed 20% Reserve'},
+  unaware: {patch:{battery_aware:0, queue_ahead:0, relay_split:0, stagger_charge:0}, label:'Policy -> Battery-Blind Greedy (Safety OFF)'},
 };
 document.querySelectorAll('[data-pol]').forEach(b => {
   b.onclick = () => { const p = POLICY_PRESETS[b.dataset.pol]; if (p) post('/api/control', {op:'config', patch:p.patch, label:p.label}); };
 });
 $('sl-eps').onchange = e => post('/api/control', {op:'config', patch:{risk_epsilon:+e.target.value, battery_aware:1}, label:`Safety risk limit ε -> ${(+e.target.value*100).toFixed(1)}%`});
 $('sl-eps').oninput = e => $('lbl-eps').textContent = `${(+e.target.value*100).toFixed(1)}%`;
-$('sl-rate').onchange = e => post('/api/control', {op:'config', auto_rate:+e.target.value, label:`Plant order pace -> ${(+e.target.value).toFixed(2)}/s`});
+$('sl-rate').onchange = e => post('/api/control', {op:'config', auto_rate:+e.target.value, label:`WMS order pace -> ${(+e.target.value).toFixed(2)}/s`});
 $('sl-rate').oninput = e => $('lbl-rate').textContent = `${(+e.target.value).toFixed(2)} / sim-s`;
 $('sl-chg').onchange = e => post('/api/control', {op:'config', patch:{chargers_per_base:+e.target.value}, label:`Fast chargers -> ${e.target.value}/hub`});
 $('sl-chg').oninput = e => $('lbl-chg').textContent = `${e.target.value} stalls / hub`;
 $('sl-surp').onchange = e => post('/api/control', {op:'config', patch:{surprise_rate:+e.target.value}, label:`Mid-trip surprise anomaly rate -> ${Math.round(+e.target.value*100)}%`});
 $('sl-surp').oninput = e => $('lbl-surp').textContent = `${Math.round(+e.target.value*100)}%`;
+$('sl-grid').onchange = e => post('/api/control', {op:'config', patch:{grid_power_kw:+e.target.value}, label:`Hub microgrid cap -> ${e.target.value} kW/hub`});
+$('sl-grid').oninput = e => $('lbl-grid').textContent = `${e.target.value} kW / hub`;
+$('sl-res').onchange = e => post('/api/control', {op:'config', patch:{resume_charge:+e.target.value}, label:`Opportunity charge cutoff -> ${e.target.value}% SoC`});
+$('sl-res').oninput = e => $('lbl-res').textContent = `${e.target.value}% SoC`;
 
-function wireSwitch(id, key, name) {
+function wireSwitch(id, key, name, onVal = 1) {
   $(id).onclick = () => {
     const curCfg = (S.runtime && S.runtime.cfg) || {};
-    const nxt = (curCfg[key] ?? 1) > 0 ? 0 : 1;
-    post('/api/control', {op:'config', patch:{[key]: nxt}, label:`${name}: ${nxt ? 'ON' : 'OFF'}`});
+    const nxt = (curCfg[key] ?? onVal) > 0 ? 0 : onVal;
+    post('/api/control', {op:'config', patch:{[key]: nxt}, label:`${name}: ${nxt > 0 ? 'ON' : 'OFF'}`});
   };
 }
+wireSwitch('sw-conformal', 'risk_method', 'Split Conformal Quantile Gate');
+wireSwitch('sw-oneway', 'one_way_aisles', 'Kiva One-Way Rack Aisles');
 wireSwitch('sw-learn', 'learn_drain', 'Learn Motor Drain');
 wireSwitch('sw-queue', 'queue_ahead', 'Queue Next Job Early');
 wireSwitch('sw-relay', 'relay_split', 'Split Long Trips');
-wireSwitch('sw-cccv', 'cc_cv_charge', 'Slow >80% Charge');
+wireSwitch('sw-cccv', 'cc_cv_charge', 'CC-CV >80% Taper');
+wireSwitch('sw-cccv2', 'cc_cv_charge', 'CC-CV >80% Taper');
+wireSwitch('sw-stagger', 'stagger_charge', 'Anti-Herd Staggered Charging');
+wireSwitch('sw-regen', 'regen_eff', 'Regenerative Braking & Mast Recovery', 0.30);
+wireSwitch('sw-wave', 'peak_wave_discharge', 'Surge >=64% Opportunity Undock');
 
 function updateHint() {
   const k = $('f-kind').value || 'transport';
@@ -1592,8 +2051,18 @@ $('addf').onsubmit = async e => {
   place = {};
 };
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { setSpotlight(true); place = {}; setToolMode('select'); renderUI(); }
+  if (e.key === 'Escape') { setSpotlight(true); place = {}; setToolMode('select'); renderUI(); return; }
+  if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) return;
+  if (['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) {
+    keysHeld.add(e.code);
+  } else if (e.key === '=' || e.key === '+') {
+    camT.zoom = Math.min(7.5, camT.zoom * 1.2);
+  } else if (e.key === '-') {
+    camT.zoom = Math.max(0.48, camT.zoom / 1.2);
+  }
 });
+document.addEventListener('keyup', e => keysHeld.delete(e.code));
+window.addEventListener('blur', () => keysHeld.clear());
 
 /* ---------- Charts & Inspector Renderers ---------- */
 function spark(svg, vals, col) {
@@ -1641,7 +2110,12 @@ function renderExplanation() {
     box.innerHTML = ''; return;
   }
   const ex = explainData;
-  sub.textContent = `Order T${ex.task_id} · ${ex.status}`;
+  const gateTag = ex.gate_mode === 'conformal'
+    ? `<span style="color:var(--teal)">Conformal q=+${(ex.conformal_q||0).toFixed(2)} (n=${ex.conformal_n||0})</span>`
+    : ex.gate_mode === 'chance_constrained'
+    ? `<span style="color:var(--blue)">Gaussian z=${(ex.z_value||2.33).toFixed(2)}</span>`
+    : esc(ex.gate_mode || '');
+  sub.innerHTML = `Order T${ex.task_id} &middot; ${gateTag}`;
   const partStr = ex.part_type ? `${PART_NAME[ex.part_type] || ex.part_type} (Tier ${ex.shelf_tier || 1})` : (KLABEL[ex.kind] || ex.kind);
   const efStr = ex.ef_required ? `Requires ${efBadge(ex.ef_required)}` : '';
   meta.innerHTML = `<b>${esc(partStr)}</b> ${efStr} &middot; ${esc((ex.from_label||'') + (ex.to_label ? ' → '+ex.to_label : ''))}`;
@@ -1704,7 +2178,76 @@ function renderPipeline(fac) {
     </div>`;
 }
 
-function renderAnalytics(hist, ledger) {
+function renderBmsLab(bms, R, B, cfg) {
+  const bands = (bms && bms.soc_bands) || [0, 0, 0, 0];
+  $('bms-sweet').innerHTML = `<b style="color:var(--green)">${bms ? bms.sweet_spot_pct : 100}%</b> in 20–82% sweet spot`;
+  $('soc-bands').innerHTML = `
+    <div class="soc-band" style="border-color:rgba(248,113,113,0.4)"><b style="color:var(--red)">${bands[0]}</b>&lt;20% Crit</div>
+    <div class="soc-band" style="border-color:rgba(245,158,11,0.4)"><b style="color:var(--amber)">${bands[1]}</b>20–40% Low</div>
+    <div class="soc-band" style="border-color:rgba(52,211,153,0.45)"><b style="color:var(--green)">${bands[2]}</b>40–82% Opt</div>
+    <div class="soc-band" style="border-color:rgba(56,189,248,0.4)"><b style="color:var(--cyan)">${bands[3]}</b>&gt;82% CV</div>
+  `;
+
+  // Live CC-CV Charge & OCV Curve with active docked AMRs plotted along 0..100% SoC!
+  const svg = $('ch-cccv');
+  if (svg) {
+    const Wv = 340, Hv = 96, px0 = 16, px1 = Wv - 14, py0 = 10, py1 = Hv - 16;
+    const xOf = s => px0 + (s / 100) * (px1 - px0);
+    const cccvOn = (cfg.cc_cv_charge ?? 1) > 0;
+    const iPts = [], vPts = [];
+    for (let s = 0; s <= 100; s += 2) {
+      const taper = (cccvOn && s > 80) ? Math.max(0.22, 1.0 - 0.78 * ((s - 80) / 20)) : 1.0;
+      const yI = py1 - taper * (py1 - py0 - 6);
+      const ocv = s < 10 ? 44.8 + 0.48*s : s < 20 ? 49.6 + 0.16*(s-10) : s <= 85 ? 51.2 + 0.028*(s-20) : 53.02 + 0.252*(s-85);
+      const yV = py1 - ((ocv - 44.5) / 13.0) * (py1 - py0 - 6);
+      iPts.push(`${xOf(s).toFixed(1)},${yI.toFixed(1)}`);
+      vPts.push(`${xOf(s).toFixed(1)},${yV.toFixed(1)}`);
+    }
+    const cutX = xOf(cfg.resume_charge || 80);
+    const chgDots = (R || []).filter(r => r.state === 'CHARGING').map(r => {
+      const s = Math.max(0, Math.min(100, r.battery));
+      const taper = (cccvOn && s > 80) ? Math.max(0.22, 1.0 - 0.78 * ((s - 80) / 20)) : 1.0;
+      const thr = r.cphase === 'GRID_LIMIT' ? 0.55 : 1.0;
+      const cy = py1 - taper * thr * (py1 - py0 - 6);
+      return `<circle cx="${xOf(s).toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${r.cphase === 'GRID_LIMIT' ? '#fbbf24' : '#2dd4bf'}" stroke="#080c14" stroke-width="1.2"/>`;
+    }).join('');
+    svg.innerHTML = `
+      <rect x="${xOf(20)}" y="${py0}" width="${xOf(80)-xOf(20)}" height="${py1-py0}" fill="rgba(52,211,153,0.07)"/>
+      <line x1="${cutX.toFixed(1)}" y1="${py0}" x2="${cutX.toFixed(1)}" y2="${py1}" stroke="#38bdf8" stroke-dasharray="3 3"/>
+      <polyline points="${vPts.join(' ')}" fill="none" stroke="#f59e0b" stroke-width="1.4" opacity="0.85"/>
+      <polyline points="${iPts.join(' ')}" fill="none" stroke="#2dd4bf" stroke-width="2.0"/>
+      ${chgDots}
+      ${[0, 20, 40, 60, 80, 100].map(s => `<text x="${xOf(s).toFixed(1)}" y="${Hv-3}" font-size="8.5" fill="#64748b" text-anchor="middle">${s}%</text>`).join('')}
+    `;
+  }
+
+  // First-Principles Regen Split: Mast Gravity (m*g*dh) vs Low-Speed Wheel Braking (0.5*m*v^2)
+  const mastWh = bms ? (bms.mast_regen_wh || 0) : 0;
+  const wheelWh = bms ? (bms.wheel_regen_wh || 0) : 0;
+  const totReg = Math.max(0.001, mastWh + wheelWh);
+  const mastPct = (mastWh + wheelWh) > 0.01 ? Math.round((mastWh / totReg) * 100) : 84;
+  const wheelPct = 100 - mastPct;
+  const regSplitLbl = $('regen-split-lbl'), regSplitBar = $('regen-split-bar');
+  if (regSplitLbl && regSplitBar) {
+    regSplitLbl.innerHTML = `<b style="color:var(--green)">${mastWh.toFixed(2)} Wh</b> mast (${mastPct}%) &middot; <b style="color:var(--cyan)">${wheelWh.toFixed(2)} Wh</b> wheel (${wheelPct}%)`;
+    regSplitBar.innerHTML = `<i style="width:${mastPct}%;background:var(--green)"></i><i style="width:${wheelPct}%;background:var(--cyan)"></i>`;
+  }
+
+  // 4-Hub Microgrid Load Balancer Cards
+  const hubs = (bms && bms.hubs) || [];
+  $('grid-tot-lbl').innerHTML = bms ? `<b>${bms.grid_kw.toFixed(1)}</b> / ${bms.grid_cap_kw.toFixed(0)} kW` : '–';
+  $('bms-hub-grid').innerHTML = B.map(b => {
+    const h = hubs.find(x => x.id === b.id) || {kw:0, cap_kw:52, cc:0, cv:0, throttled:0};
+    const pct = h.cap_kw > 0 ? Math.min(100, (h.kw / h.cap_kw) * 100) : 0;
+    return `<div class="hub-card ${b.disabled ? 'off' : ''}">
+      <div style="display:flex;justify-content:space-between"><b>Hub ${b.id+1}</b><span class="${b.disabled ? 'crit' : (h.throttled ? 'warn' : 'good')}">${b.disabled ? 'OFFLINE' : `${h.kw.toFixed(1)} / ${h.cap_kw.toFixed(0)} kW`}</span></div>
+      <div class="kw-bar"><i style="width:${pct.toFixed(1)}%;background:${h.throttled ? 'var(--amber)' : 'var(--teal)'}"></i></div>
+      <div class="sub" style="font-size:10px">${h.cc} Fast CC &middot; ${h.cv} CV Taper${h.throttled ? ` &middot; <b class="warn">${h.throttled} grid-capped</b>` : ''}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderAnalytics(hist, ledger, bms) {
   if (hist && hist.length >= 2) {
     const Wv = 340, Hv = 110, pad = 8, n = hist.length;
     const xAt = i => pad + (i / (n - 1)) * (Wv - 2 * pad);
@@ -1725,14 +2268,15 @@ function renderAnalytics(hist, ledger) {
       for (let i = 0; i < n; i++) base[i] = top[i];
     });
     $('ch-states').innerHTML = polys;
-    const maxOpen = Math.max(12, ...hist.map(h => h.open || 0));
+    const maxKw = Math.max(40, ...hist.map(h => h.grid_kw || 0));
     const socPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.battery || 0) / 100) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-    const opnPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.open || 0) / maxOpen) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
-    $('ch-perf').innerHTML = `<polyline points="${opnPts}" fill="none" stroke="#f59e0b" stroke-width="1.6"/><polyline points="${socPts}" fill="none" stroke="#2dd4bf" stroke-width="2"/>`;
+    const kwPts = hist.map((h, i) => `${xAt(i).toFixed(1)},${(Hv - pad - ((h.grid_kw || 0) / maxKw) * (Hv - 2 * pad)).toFixed(1)}`).join(' ');
+    $('ch-perf').innerHTML = `<polyline points="${kwPts}" fill="none" stroke="#f59e0b" stroke-width="1.6"/><polyline points="${socPts}" fill="none" stroke="#2dd4bf" stroke-width="2"/>`;
   }
   const w = ledger.work || 0, c = ledger.carry || 0, d = ledger.drive || 0, sum = w + c + d || 1;
+  const regWh = bms ? (bms.regen_wh || 0) : 0;
   $('ledger-bar').innerHTML = `<i style="width:${(w/sum*100).toFixed(1)}%;background:var(--blue)"></i><i style="width:${(c/sum*100).toFixed(1)}%;background:var(--amber)"></i><i style="width:${(d/sum*100).toFixed(1)}%;background:var(--teal)"></i>`;
-  $('ledger-txt').innerHTML = `<span><b style="color:var(--blue)">Arm Lift/Work:</b> ${w.toFixed(0)}%</span><span><b style="color:var(--amber)">Loaded Carry:</b> ${c.toFixed(0)}%</span><span><b style="color:var(--teal)">Empty Travel:</b> ${d.toFixed(0)}%</span>`;
+  $('ledger-txt').innerHTML = `<span><b style="color:var(--blue)">Arm Lift:</b> ${(w/sum*100).toFixed(0)}%</span><span><b style="color:var(--amber)">Loaded Carry:</b> ${(c/sum*100).toFixed(0)}%</span><span><b style="color:var(--teal)">Empty Drive:</b> ${(d/sum*100).toFixed(0)}%</span><span><b style="color:var(--green)">&#9851; Regen:</b> ${regWh.toFixed(1)} Wh</span>`;
 }
 
 /* ---------- UI Sync ---------- */
@@ -1751,7 +2295,7 @@ function syncRows(tbody, items, key, htmlFn, clsFn) {
 
 const bullet = b => `<span class="bb"><i style="width:${Math.max(0, Math.min(100, b))}%;background:${battCol(b)}"></i></span>`;
 const stDot = s => `<span class="dot" style="background:${s === 'IDLE' ? '#192334' : stateCol(s)};${s === 'IDLE' ? 'box-shadow:inset 0 0 0 1.6px ' + C.idle : ''};color:${s === 'DEAD' ? C.red : '#080c14'}">${GLYPH[s] || ''}</span>`;
-const attRank = r => r.state === 'DEAD' ? 0 : r.battery < LIM.reserve ? 1 : r.battery < LIM.low ? 2 : r.state === 'WORKING' ? 3 : r.state === 'CARRYING' ? 4 : r.state === 'EXECUTING' ? 5 : r.state === 'RETURNING' ? 6 : 7;
+const attRank = r => r.state === 'DEAD' ? 0 : r.state === 'HANDOFF_WAIT' ? 1 : r.battery < LIM.reserve ? 2 : r.battery < LIM.low ? 3 : r.state === 'WORKING' ? 4 : r.state === 'CARRYING' ? 5 : r.state === 'EXECUTING' ? 6 : r.state === 'RETURNING' ? 7 : 8;
 
 $('robots').onclick = e => { const tr = e.target.closest('tr'); if (tr) pinRobot(+tr.dataset.k); };
 $('tasks').onclick = e => { const tr = e.target.closest('tr'); if (tr) pinTask(+tr.dataset.k); };
@@ -1772,13 +2316,15 @@ function renderUI() {
   const cur = activeState();
   updateAutoSpotlight(cur);
   const R = cur.robots || [], T = cur.tasks || [], B = cur.bases || [], st = cur.stats || {}, hist = S.history || [];
-  const rt = cur.runtime || S.runtime || {}, cfg = rt.cfg || {}, fac = rt.factory || null;
+  const rt = cur.runtime || S.runtime || {}, cfg = rt.cfg || {}, fac = rt.factory || null, bms = rt.bms || null;
 
   renderPipeline(fac);
+  renderBmsLab(bms, R, B, cfg);
 
-  const polTxt = cfg.battery_aware === 0 ? 'Naive Greedy (Unsafe)'
+  const confActive = (cfg.risk_method ?? 1) >= 0.5 && cfg.battery_aware > 0 && cfg.risk_epsilon > 0;
+  const polTxt = cfg.battery_aware === 0 ? 'Battery-Blind Greedy (Unsafe)'
                : cfg.risk_epsilon === 0 ? `Fixed ${cfg.reserve ?? 20}% Reserve`
-               : `Risk Gate ε=${((cfg.risk_epsilon ?? 0.01)*100).toFixed(1)}% · EF-Matched`;
+               : `${confActive ? 'Conformal' : 'Gaussian'} ε=${((cfg.risk_epsilon ?? 0.01)*100).toFixed(1)}% · 48V LiFePO4 BMS`;
   $('pol-badge').textContent = polTxt;
 
   const blkCount = (cur.blockades || WH.blockades || []).length;
@@ -1786,29 +2332,58 @@ function renderUI() {
 
   const lost = R.filter(r => r.state === 'DEAD').length,
         charging = R.filter(r => r.state === 'CHARGING' || r.state === 'RETURNING').length,
-        busy = R.filter(r => ACTIVE.has(r.state)).length,
-        low = R.filter(r => r.state !== 'DEAD' && r.battery < LIM.low).length;
+        busy = R.filter(r => ACTIVE.has(r.state)).length;
   const minB = R.length ? Math.min(...R.filter(r => r.state !== 'DEAD').map(r => r.battery)) : 0;
 
-  setKpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`,
-    `${busy} working &middot; ${charging} chg &middot; ` + (lost ? `<span class="crit">${lost} dead</span>` : '0 dead'), lost > 0);
-  setKpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}%`,
-    `min ${isFinite(minB) ? minB.toFixed(0) : '–'}%` + (low ? ` &middot; <span class="warn">${low} &lt;${LIM.low}%</span>` : ''));
+  const storedKwh = bms ? bms.stored_kwh.toFixed(1) : '0.0';
+  const capKwh = bms ? bms.capacity_kwh.toFixed(1) : '45.0';
+  const sweetPct = bms ? bms.sweet_spot_pct : 100;
+  setKpi('k-batt', `${(st.avg_battery ?? 0).toFixed(0)}% <span class="sub">${storedKwh} kWh</span>`,
+    `min ${isFinite(minB) ? minB.toFixed(0) : '–'}% &middot; <span class="good">${sweetPct}% opt window</span> &middot; /${capKwh}kWh`);
 
-  const waiting = T.filter(t => t.status === 'Pending').length, queued = T.filter(t => t.status === 'Queued').length;
-  const bhCount = fac ? (fac.backhaul_count || 0) : 0;
-  setKpi('k-open', T.length, `${waiting} waiting &middot; ${queued} chained &middot; ${Math.max(0, T.length - waiting - queued)} active`);
-  setKpi('k-done', st.completed ?? 0, `${st.assembled ?? 0} orders packed &middot; ${st.shipped ?? 0} cages shipped`);
-  setKpi('k-hand', `${bhCount}&#128279; <span class="sub">&middot; ${st.handoffs ?? 0}&#127384; / ${st.relays ?? 0}⇄</span>`, `dual-command backhauls &amp; safe rescues`);
+  const whOrd = bms && bms.wh_per_order > 0 ? `${bms.wh_per_order.toFixed(1)} <span class="sub">Wh/ord</span>` : `${(bms ? bms.wh_used : 0).toFixed(0)} <span class="sub">Wh</span>`;
+  const regWh = bms ? bms.regen_wh : 0, mastWh = bms ? (bms.mast_regen_wh || 0) : 0, wheelWh = bms ? (bms.wheel_regen_wh || 0) : 0;
+  setKpi('k-eff', whOrd,
+    `<span class="good">&#9851; ${regWh.toFixed(1)}Wh</span> (${mastWh.toFixed(1)} mast + ${wheelWh.toFixed(1)} wheel) &middot; ${fac ? (fac.loaded_util_pct || 68) : 68}% load`);
 
-  const chgNow = B.reduce((s, b) => s + (b.charging_count || 0), 0);
-  const chgCap = B.reduce((s, b) => s + (b.disabled ? 0 : (b.active_chargers || 8)), 0);
-  setKpi('k-hubs', `${chgNow}<span class="sub"> / ${chgCap}</span>`,
-    B.map(b => `<span class="${b.disabled ? 'crit' : 'good'}">H${b.id+1}:${b.disabled ? 'OFF' : (b.charging_count||0)}</span>`).join(' · '),
+  const gridKw = bms ? bms.grid_kw : 0, gridCap = bms ? bms.grid_cap_kw : 208;
+  const hubsInfo = (bms && bms.hubs) || [];
+  setKpi('k-hubs', `${gridKw.toFixed(1)}<span class="sub"> / ${gridCap.toFixed(0)} kW</span>`,
+    B.map(b => {
+      const hi = hubsInfo.find(x => x.id === b.id) || {kw:0};
+      return `<span class="${b.disabled ? 'crit' : 'good'}">H${b.id+1}:${b.disabled ? 'OFF' : hi.kw.toFixed(0)+'kW'}</span>`;
+    }).join(' · '),
     B.some(b => b.disabled));
 
+  const ecoN = bms ? (bms.eco_active || 0) : 0, sprN = bms ? (bms.sprint_active || 0) : 0;
+  setKpi('k-fleet', `${R.length - lost}<span class="sub"> / ${R.length}</span>`,
+    (lost ? `<span class="crit">${lost} dead</span>` : `<span class="good">0 dead</span>`) +
+    ` &middot; ${ecoN}&#127807; eco &middot; ${sprN}&#9889; &middot; ${st.handoffs ?? 0}&#127384;`, lost > 0);
+
+  const meanT = bms ? bms.mean_temp : 24, maxT = bms ? bms.max_temp : 25, meanSoh = bms ? bms.mean_soh : 96;
+  const hotN = bms ? (bms.hot_packs || 0) : 0;
+  setKpi('k-temp', `${meanT.toFixed(1)}&deg;C <span class="sub">${meanSoh.toFixed(1)}% SoH</span>`,
+    `max ${maxT.toFixed(1)}&deg;C` + (hotN ? ` &middot; <span class="warn">${hotN} warm derating</span>` : ` &middot; ${charging} docking/chg`),
+    maxT >= (cfg.thermal_limit || 42));
+
+  const ordKwh = bms && bms.orders_per_kwh > 0 ? `${bms.orders_per_kwh.toFixed(0)} <span class="sub">ord/kWh</span>` : `${st.completed ?? 0} <span class="sub">done</span>`;
+  const bhCount = fac ? (fac.backhaul_count || 0) : 0;
+  setKpi('k-done', ordKwh, `${st.completed ?? 0} done &middot; ${st.assembled ?? 0} pkd &middot; ${bhCount}&#128279; backhauls`);
+
+  // Update Plain-English Live Story Strip Counters
+  if ($('st-live-1')) {
+    const cq = bms && bms.conformal_q != null ? `q=+${bms.conformal_q.toFixed(2)} (${bms.conformal_n} samples, ${bms.conformal_censored_n||0} censored)` : `Warming up (${bms ? bms.conformal_n : 0}/20 samples -> Gaussian prior)`;
+    $('st-conf-pill').textContent = confActive ? 'Conformal ON' : 'Gaussian';
+    $('st-live-1').textContent = `${cq}${bms && bms.checkpoint_saves ? ` · ${bms.checkpoint_saves} disk saves` : ''}`;
+    const owOn = (cfg.one_way_aisles ?? 1) > 0;
+    $('st-ow-pill').textContent = owOn ? '▲/▼ Flow ON' : '2-Way';
+    $('st-live-2').textContent = `${owOn ? '8 one-way aisles active' : 'Two-way aisles'} · ${bhCount} chained backhauls`;
+    $('st-live-3').textContent = `${lost} dead · ♻ ${mastWh.toFixed(1)} Wh mast + ${wheelWh.toFixed(1)} Wh wheel`;
+    $('st-live-4').textContent = `${gridKw.toFixed(1)} / ${gridCap.toFixed(0)} kW · ${sweetPct}% packs in 20–82% sweet spot`;
+  }
+
   spark($('k-batt').querySelector('svg'), hist.map(h => h.battery), C.teal);
-  spark($('k-open').querySelector('svg'), hist.map(h => h.open), C.amber);
+  spark($('k-eff').querySelector('svg'), hist.map(h => h.regen || 0), C.green);
   spark($('k-done').querySelector('svg'), hist.slice(1).map((h, i) => Math.max(0, h.completed - hist[i].completed)), C.blue);
 
   $('auto').classList.toggle('on', !!st.auto_gen);
@@ -1816,17 +2391,31 @@ function renderUI() {
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.s - (st.speed || 1)) < 0.05));
 
   if (cfg.learn_drain !== undefined) {
-    const setSw = (id, on) => { $(id).classList.toggle('on', on); $(id).querySelector('b').textContent = on ? 'ON' : 'OFF'; };
+    const setSw = (id, on) => { const el = $(id); if (el) { el.classList.toggle('on', on); el.querySelector('b').textContent = on ? 'ON' : 'OFF'; } };
+    setSw('sw-conformal', (cfg.risk_method ?? 1) >= 0.5);
+    setSw('sw-oneway', (cfg.one_way_aisles ?? 1) > 0);
     setSw('sw-learn', cfg.learn_drain > 0);
     setSw('sw-queue', cfg.queue_ahead > 0);
     setSw('sw-relay', cfg.relay_split > 0);
     setSw('sw-cccv', cfg.cc_cv_charge > 0);
+    setSw('sw-cccv2', cfg.cc_cv_charge > 0);
+    setSw('sw-stagger', (cfg.stagger_charge ?? 1) > 0);
+    setSw('sw-regen', (cfg.regen_eff ?? 0.3) > 0);
+    setSw('sw-wave', (cfg.peak_wave_discharge ?? 1) > 0);
+    if (cfg.grid_power_kw !== undefined && document.activeElement !== $('sl-grid')) {
+      $('sl-grid').value = cfg.grid_power_kw;
+      $('lbl-grid').textContent = `${Math.round(cfg.grid_power_kw)} kW / hub`;
+    }
+    if (cfg.resume_charge !== undefined && document.activeElement !== $('sl-res')) {
+      $('sl-res').value = cfg.resume_charge;
+      $('lbl-res').textContent = `${Math.round(cfg.resume_charge)}% SoC`;
+    }
     document.querySelectorAll('[data-pol]').forEach(b => {
       const k = b.dataset.pol;
       const m = (k === 'unaware' && cfg.battery_aware <= 0)
              || (k === 'fixed20' && cfg.battery_aware > 0 && cfg.risk_epsilon === 0)
-             || (k === 'risk_static' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && cfg.learn_drain <= 0)
-             || (k === 'flagship' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && cfg.learn_drain > 0);
+             || (k === 'risk_static' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && (cfg.risk_method ?? 0) < 0.5)
+             || (k === 'flagship' && cfg.battery_aware > 0 && cfg.risk_epsilon > 0 && (cfg.risk_method ?? 1) >= 0.5);
       b.classList.toggle('on', m);
     });
   }
@@ -1855,18 +2444,24 @@ function renderUI() {
     $('dvr-live').disabled = false; $('dvr-play').innerHTML = replayPlaying ? '&#10074;&#10074;' : '&#9654;';
   }
 
-  // Fleet Table
-  const rows = R.slice().sort((a, b) => sortMode === 'att' ? (attRank(a) - attRank(b) || a.battery - b.battery || a.id - b.id) : a.id - b.id);
-  syncRows($('robots'), rows, r => r.id, r => `
-    <td><span class="st">${stDot(r.state)}<b>R${r.id}</b></span></td>
-    <td>${efBadge(r.ef)}</td>
-    <td>${stratBadge(r.strategy)}</td>
-    <td class="num ${battCls(r.battery)}">${r.battery.toFixed(0)}%</td>
-    <td>${bullet(r.battery)}</td>
-    <td>${r.task > 0 ? `T${r.task}${r.next > 0 ? ` <span class="sub">→T${r.next}</span>` : ''}` : '<span class="sub">–</span>'}</td>
-    <td class="num">${r.task > 0 ? r.eta.toFixed(0) + 's' : ''}</td>
-    <td class="num">${r.workload}</td>
-  `, r => r.id === sel ? 'sel' : '');
+  // 30-AMR Electro-Thermal Pack Matrix
+  const rows = R.slice().sort((a, b) => sortMode === 'att' ? (a.battery - b.battery || a.id - b.id) : a.id - b.id);
+  syncRows($('robots'), rows, r => r.id, r => {
+    const amp = r.amp || 0;
+    const vaTxt = `${(r.volt||52.4).toFixed(1)}V <span style="color:${amp > 0.5 ? 'var(--teal)' : 'var(--mute)'}">${amp>=0?'+':''}${amp.toFixed(0)}A</span>`;
+    const tmp = r.temp || 24;
+    return `
+      <td><span class="st">${stDot(r.state)}<b>R${r.id}</b></span></td>
+      <td>${efBadge(r.ef)}</td>
+      <td>${stratBadge(r.strategy)}</td>
+      <td class="num ${battCls(r.battery)}">${r.battery.toFixed(0)}%</td>
+      <td>${bullet(r.battery)}</td>
+      <td class="num" style="font-size:10.5px">${vaTxt}</td>
+      <td class="num ${tmp >= 39.5 ? 'warn' : ''}">${tmp.toFixed(0)}&deg;C</td>
+      <td class="num">${(r.soh||100).toFixed(0)}%</td>
+      <td>${r.task > 0 ? `T${r.task}` : '<span class="sub">–</span>'}</td>
+    `;
+  }, r => r.id === sel ? 'sel' : '');
 
   // Orders Table
   const orderRank = {Infeasible:0, Pending:1, Queued:2, Assigned:3, Blocked:4};
@@ -1888,7 +2483,7 @@ function renderUI() {
     `;
   }, t => t.id === selTask ? 'sel' : '');
 
-  // Inspector Detail + Self-Awareness Monologue + PoNR Survival Bar
+  // Inspector Detail + 48V LiFePO4 Cell Tiles + Self-Awareness Monologue + PoNR Survival Bar
   const sr = R.find(x => x.id === sel);
   const v = {};
   if (sr) {
@@ -1896,7 +2491,18 @@ function renderUI() {
     const efName = sr.ef === 'fork' ? 'Heavy Fork Mast'
                  : sr.ef === 'gripper' ? 'Parallel Servo Gripper'
                  : sr.ef === 'vision' ? 'Vacuum + 3D Vision Arm' : 'Universal';
-    $('thought-box').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:2px"><b>R${sr.id} Self-Awareness Log</b>${stratBadge(sr.strategy)}</div><div>${esc(sr.thought || 'Monitoring fleet auction…')}</div>`;
+    $('thought-box').innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:2px"><b>R${sr.id} Self-Aware BMS Log</b>${stratBadge(sr.strategy)}</div><div>${esc(sr.thought || 'Monitoring fleet auction…')}</div>`;
+
+    const volt = sr.volt || 52.4, amp = sr.amp || 0, temp = sr.temp || 24, soh = sr.soh || 100;
+    $('bt-v').textContent = `${volt.toFixed(2)} V`;
+    $('bt-vs').textContent = `${(volt / 16).toFixed(2)} V / cell`;
+    $('bt-i').innerHTML = `<span style="color:${amp > 0.5 ? 'var(--teal)' : (amp < -25 ? 'var(--amber)' : 'var(--fg)')}">${amp >= 0 ? '+' : ''}${amp.toFixed(1)} A</span>`;
+    $('bt-is').textContent = sr.cphase === 'REGEN' ? '♻ Regen' : (sr.cphase || (amp > 0.5 ? 'Charging' : 'Discharge'));
+    $('bt-t').innerHTML = `<span class="${temp >= 40 ? 'warn' : ''}">${temp.toFixed(1)} &deg;C</span>`;
+    $('bt-ts').textContent = temp >= (cfg.thermal_limit || 42) ? 'THERMAL DERATE' : `Limit ${Math.round(cfg.thermal_limit || 42)}°C`;
+    $('bt-h').textContent = `${soh.toFixed(1)}%`;
+    $('bt-hs').innerHTML = `&#9851; ${(sr.regen || 0).toFixed(1)} / ${(sr.wh || 0).toFixed(0)} Wh`;
+
     const retNeed = Math.min(95, Math.max(5, sr.ret_res || 10));
     $('ponr-soc').style.width = `${Math.max(0, Math.min(100, sr.battery))}%`;
     $('ponr-soc').style.background = sr.battery <= retNeed + 4 ? C.red : sr.strategy === 'ECO_CONSERVE' ? C.green : battCol(sr.battery);
@@ -1906,7 +2512,7 @@ function renderUI() {
     v.Robot = `<b>AMR R${sr.id}</b> &middot; ${sr.workload} done${sr.handoffs_self ? ` &middot; <span class="warn">${sr.handoffs_self} safe handoffs</span>` : ''}`;
     v['Hand (EF)'] = `${efBadge(sr.ef)} <span class="sub">${efName}</span>`;
     v.State = `<span class="st">${stDot(sr.state)} ${STATE_LABEL[sr.state] || sr.state}</span>`;
-    v.Battery = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b> ${bullet(sr.battery)}`;
+    v.Battery = `<b class="${battCls(sr.battery)}">${sr.battery.toFixed(1)}%</b> ${bullet(sr.battery)} <span class="sub">(${(15 * (soh/100) * sr.battery).toFixed(0)} Wh)</span>`;
     if (t) {
       v.Order = `<b>T${t.id}</b> (Prio ${t.priority}) ${sr.next > 0 ? `&middot; Next: T${sr.next}` : ''}`;
       v.Payload = `${PART_NAME[t.part] || KLABEL[t.kind]} &middot; Tier ${t.tier || 1}`;
@@ -1919,33 +2525,33 @@ function renderUI() {
   const dHtml = DETAIL_KEYS.map(k => `<span>${k}</span><div>${v[k] || '<span style="color:var(--faint)">–</span>'}</div>`).join('');
   if ($('detail')._h !== dHtml) { $('detail').innerHTML = dHtml; $('detail')._h = dHtml; }
   renderBayesCurve(sr);
-  renderAnalytics(hist, rt.ledger || {});
+  renderAnalytics(hist, rt.ledger || {}, bms);
 }
 
 function renderLegend() {
   $('legend').innerHTML = `
-    <div><b>Robotic Hands (End-Effectors)</b>
-      <span>${efBadge('fork')} Heavy Fork (Pallets / Replen / Cages)</span>
-      <span>${efBadge('gripper')} Tote Gripper (Zone-A/B &amp; Backhaul)</span>
-      <span>${efBadge('vision')} Vacuum + LiDAR (Cold &amp; Cycle-Audit)</span>
+    <div><b>48V LiFePO4 BMS Modes</b>
+      <span>${stratBadge('DIRECT_SPRINT')} High-Surplus Fast Mode</span>
+      <span>${stratBadge('ECO_CONSERVE')} -25% Power / Thermal Save</span>
+      <span>${stratBadge('SAFE_HANDOFF')} -36% PoNR Limp-Home</span>
     </div>
-    <div><b>ABC Velocity-Slotted Racks</b>
-      <span><b style="color:#fbbf24;display:inline">■</b> A1–A4: Golden Fast-Movers (~62%)</span>
-      <span><b style="color:#38bdf8;display:inline">■</b> B1–B2: Standard Order Totes</span>
-      <span><b style="color:#c084fc;display:inline">■</b> B3–B4: Cold-Chain &amp; Fragile</span>
+    <div><b>Smart Charging &amp; Recovery</b>
+      <span><b style="color:#2dd4bf;display:inline">⚡</b> 0–80% Fast CC &rarr; &gt;80% CV Taper</span>
+      <span><b style="color:#34d399;display:inline">♻</b> Regen Braking &amp; Mast Lowering</span>
+      <span><b style="color:#fbbf24;display:inline">⚖</b> Microgrid kW Priority (&lt;42% SoC)</span>
+      <span><b style="color:#38bdf8;display:inline">🌊</b> Anti-Herd Stagger + Surge Undock</span>
+    </div>
+    <div><b>ABC Slotting &amp; Backhauls</b>
+      <span><b style="color:#fbbf24;display:inline">■</b> A1–A4: Golden Zone (Min Wh/Pick)</span>
+      <span><b style="color:#38bdf8;display:inline">■</b> B1–B4: Std &amp; Cold-Chain SKUs</span>
       <span><b style="color:#fb923c;display:inline">■</b> C1–C4: Bulk Reserve &amp; Replen</span>
+      <span><b style="color:#2dd4bf;display:inline">🔗</b> Dual-Command Backhaul Bonus</span>
     </div>
-    <div><b>High-Efficiency WMS Flow</b>
-      <span>1. Recv Docks W1–W4 &rarr; Directed Putaway</span>
-      <span>2. Zone-C Reserve &rarr; Zone-A Forward Replen</span>
-      <span>3. Golden/Std Picks &rarr; Put-Walls P1–P4</span>
-      <span>4. Backhaul Empty Totes + Ship Cages E1–E4</span>
-    </div>
-    <div><b>Controls &amp; Shortcuts</b>
-      <span>Drag 3D = Orbit &amp; Tilt Camera</span>
-      <span>Scroll = Zoom In on Robotic Arms</span>
-      <span>Click AMR / Order = Pin Inspector</span>
-      <span>Press Esc = Resume Auto-Spotlight</span>
+    <div><b>3D Camera &amp; Controls</b>
+      <span>${efBadge('fork')} Pallet &middot; ${efBadge('gripper')} Tote &middot; ${efBadge('vision')} LiDAR</span>
+      <span><b>Scroll:</b> Zoom straight into cursor (0.5&times;–7.5&times;)</span>
+      <span><b>Right/Shift+Drag or WASD:</b> Pan 3D floor anywhere</span>
+      <span><b>Double-Click:</b> Fly into any AMR, rack, or dock</span>
     </div>`;
 }
 

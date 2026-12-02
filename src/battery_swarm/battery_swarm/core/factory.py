@@ -260,10 +260,10 @@ class FactoryPlant:
 
     def _init_pack_stations(self) -> None:
         specs = [
-            ('P1', 1, 'Put-Wall P1 · Express Prime',  1395.0, 165.0, {'fast_tote': 2}, 7.5),
-            ('P2', 2, 'Put-Wall P2 · Multi-Item',     1395.0, 355.0, {'fast_tote': 1, 'std_tote': 2}, 9.5),
-            ('P3', 3, 'Put-Wall P3 · Fragile & Cold', 1395.0, 645.0, {'fragile_bin': 2}, 8.5),
-            ('P4', 4, 'Palletizer P4 · Bulk Freight', 1395.0, 835.0, {'bulk_pallet': 2}, 11.0),
+            ('P1', 1, 'Put-Wall P1 · Express Prime',  1395.0, 165.0, {'fast_tote': 2}, 5.5),
+            ('P2', 2, 'Put-Wall P2 · Multi-Item',     1395.0, 355.0, {'fast_tote': 2, 'std_tote': 2}, 6.8),
+            ('P3', 3, 'Put-Wall P3 · Fragile & Cold', 1395.0, 645.0, {'fragile_bin': 2}, 6.2),
+            ('P4', 4, 'Palletizer P4 · Bulk Freight', 1395.0, 835.0, {'bulk_pallet': 2}, 7.8),
         ]
         for pid, stg, lbl, cx, cy, init_buf, cyc in specs:
             ps = PackStation(
@@ -309,7 +309,7 @@ class FactoryPlant:
 
         # 2. Outbound Carrier Dispatch: Sealed Carrier Cage at P1..P4 -> Outbound Truck Dock E1..E4
         for ps in self.cells:
-            if ps.ready_out - ps.out_in_flight > 0 and len(spawned) < 2 and self.ship_bays:
+            if ps.ready_out - ps.out_in_flight > 0 and len(spawned) < 4 and self.ship_bays:
                 # Match P1->E1, P2->E2, P3->E3, P4->E4 (nearest straight-shot shipping dock!)
                 sx, sy, slbl = self.ship_bays[min(len(self.ship_bays) - 1, ps.stage - 1)]
                 pinfo = PARTS['ship_cage']
@@ -328,9 +328,9 @@ class FactoryPlant:
         # 3. ABC Velocity-Slotted & Congestion-Aware Goods-to-Person Picking -> Put-Walls P1..P4
         for ps in self.cells:
             for ptype, count in ps.inputs.items():
-                target_buf = 3 if ptype == 'fast_tote' else 2
+                target_buf = 4 if ptype == 'fast_tote' else 3
                 promised = count + ps.in_flight.get(ptype, 0)
-                if promised < target_buf and len(spawned) < 4:
+                if promised < target_buf and len(spawned) < 7:
                     slot = self._pick_optimal_slot(ptype, ps.drop_x, ps.drop_y, robot_positions)
                     if slot is not None:
                         pinfo = PARTS[ptype]
@@ -357,8 +357,8 @@ class FactoryPlant:
 
         # 4. Forward-Pick ABC Replenishment (Zone-C Bulk Reserve -> Depleted Zone-A Golden Shelf!)
         self._replen_cooldown -= dt
-        if self._replen_cooldown <= 0 and len(spawned) < 4:
-            self._replen_cooldown = self.rng.uniform(5.0, 8.5)
+        if self._replen_cooldown <= 0 and len(spawned) < 8:
+            self._replen_cooldown = self.rng.uniform(3.2, 5.5)
             low_golden = [s for s in self.slots.values()
                           if s.abc_zone == 'A' and s.qty == 0 and s.reserved_restock == 0]
             reserve_src = [s for s in self.slots.values()
@@ -383,9 +383,10 @@ class FactoryPlant:
                 ))
 
         # 5. Inbound Receiving Putaway (Recv Docks W1..W4 -> Depleted Zone B/C Rack Slots)
+        # Note: Zone-A Golden racks are replenished via Zone-C Reserve (Step 4), keeping W->B/C crisp & single-leg!
         empty_bc = [s for s in self.slots.values()
-                    if s.qty <= 0 and s.reserved_restock == 0]
-        if empty_bc and len(spawned) < 4 and self.rng.random() < 0.60:
+                    if s.abc_zone in ('B', 'C') and s.qty <= 0 and s.reserved_restock == 0]
+        if empty_bc and len(spawned) < 8 and self.rng.random() < 0.70:
             slot = self.rng.choice(empty_bc)
             dock_id = next((dk for dk, pt in DOCK_PART_MAP.items() if pt == slot.part_type), 'W1')
             if dock_id in self.docks:
@@ -405,8 +406,8 @@ class FactoryPlant:
 
         # 6. Empty-Tote Backhauls (Put-Wall -> Zone A/B Rack) & 3D LiDAR Cycle-Count Audits
         self._aux_cooldown -= dt
-        if self._aux_cooldown <= 0 and len(spawned) < 4:
-            self._aux_cooldown = self.rng.uniform(3.5, 6.5)
+        if self._aux_cooldown <= 0 and len(spawned) < 9:
+            self._aux_cooldown = self.rng.uniform(2.0, 3.8)
             if self.rng.random() < 0.52:
                 # Backhaul empty pick totes from Pack Station right back into nearby Zone-A/B storage!
                 tote_ps = [p for p in self.cells if p.empty_totes >= 1]

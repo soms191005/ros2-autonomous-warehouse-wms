@@ -1,0 +1,436 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,patterns}
+\usepackage[hidelinks]{hyperref}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Electro-Thermal BMS, Conformal Risk-Gated Auctioning, and Microgrid Orchestration for Zero-Stranding Warehouse Robot Swarms}
+
+\author{\IEEEauthorblockN{Somesh Ayyappan}
+\IEEEauthorblockA{\textit{Department of Robotics and Autonomous Systems} \\
+Autonomous Intralogistics \& Swarm Systems Laboratory\\
+GitHub: \texttt{soms191005/ros2-autonomous-warehouse-wms}}
+}
+
+\maketitle
+
+\begin{abstract}
+Autonomous Mobile Manipulator (AMM) fleets operating in high-throughput Goods-to-Person (G2P) fulfillment centers face a tightly coupled optimization challenge: maximizing order throughput while guaranteeing zero mid-aisle battery depletion, respecting facility transformer power limits, and minimizing electrochemical cell degradation. Most existing battery-aware multi-robot task allocation (MRTA) frameworks model batteries as linear scalar counters, assume Gaussian energy-drain noise, ignore survivorship bias from aborted missions, and neglect charging-hub power constraints. This paper presents an end-to-end ROS~2 battery-aware warehouse swarm architecture and digital twin governing 30 heterogeneous mobile manipulators (\texttt{FORK}, \texttt{GRIP}, \texttt{VISN}) across an ABC velocity-slotted 3-tier fulfillment center. First, we formulate a coupled $48\text{V}$ ($16\text{S}$ $\text{LiFePO}_4$) electro-thermal Battery Management System (BMS) capturing flat-plateau open-circuit voltage, State-of-Health ($\text{SoH}$)-dependent ohmic sag, Joule heating with active thermal derating ($\ge 42^\circ\text{C}$), and first-principles regenerative energy recovery separating low-speed wheel deceleration ($\frac{1}{2}mv^2$) from 3-tier vertical servo-mast lowering ($mg\Delta h$). Second, we introduce a capability- and health-aware auction gated by distribution-free Split Conformal Prediction augmented with right-censored abort residuals and Conformal-consistent multi-robot relay splitting, keeping on-board \texttt{ECO\_CONSERVE} throttling strictly outside central admission to preserve formal risk guarantees. Third, an on-board Point-of-No-Return (PoNR) survival guardian couples dynamic speed/power downshifting, unloaded limp-home escape, and emergency bypass of Kiva-style alternating one-way aisles with a two-tier hub microgrid demand-response controller and anti-herd staggered charging. Across multi-seed 30-robot evaluations, our framework achieves $0.00$ stranded robots (vs.\ $15.20$ for battery-blind dispatch), reduces heavy-tailed risk violations by $59\%$ via censored Conformal calibration, shaves peak per-hub transformer demand by $26.8\%$ ($43.7\text{ kW} \rightarrow 32.0\text{ kW}$), and recovers $72.3\text{ Wh}$ per $360\text{ s}$ wave.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Autonomous mobile robots, battery management systems, LiFePO$_4$, conformal prediction, multi-robot task allocation, warehouse automation, microgrid demand response, ROS~2.
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Introduction}
+% ============================================================================
+Modern e-commerce fulfillment centers rely on fleets of tens to hundreds of Autonomous Mobile Robots (AMRs) and mobile manipulators executing continuous Goods-to-Person (G2P) picking, inbound decant putaway, forward-pick replenishment, and outbound carrier sortation~\cite{wurman2008coordinating,azadeh2019robotized}. While path finding and collision avoidance have matured significantly, \emph{fleet-wide energy autonomy} remains a fragile bottleneck in industrial deployments~\cite{fragapane2021planning}. A single robot depleting its battery inside a narrow storage aisle obstructs bidirectional traffic, halts pick-wall induction, and requires manual operator extraction.
+
+Existing battery-aware MRTA literature typically simplifies energy management to a static reserve threshold (e.g., ``return to dock at $20\%$ State-of-Charge [SoC]'') or a parametric Gaussian chance constraint over linear distance-proportional drain~\cite{de2020energy,notomista2019persistification}. In real warehouse operations, five physical and statistical phenomena invalidate these assumptions:
+\begin{enumerate}
+    \item \textbf{Electro-Thermal $\text{LiFePO}_4$ Nonlinearity \& Aging:} Industrial $48\text{V}$ ($16\text{S}$) $\text{LiFePO}_4$ packs exhibit a flat open-circuit voltage plateau between $20\%$ and $85\%$ SoC followed by a steep discharge knee, internal resistance growth ($R_{\text{int}}$) as State-of-Health ($\text{SoH}$) degrades, and $I^2 R_{\text{int}}$ heating during fast Constant-Current (CC) charging and heavy pallet lifting~\cite{hu2012comparative}.
+    \item \textbf{Heavy-Tailed Drain Spikes \& Survivorship Bias:} Aisle congestion detours, floor friction transitions, and unmanifested payload overweight produce right-skewed drain distributions. Parametric Gaussian bounds systematically underestimate tail risk~\cite{lindemann2023safe}. Furthermore, if robots abort high-drain missions mid-way, naive online estimators learn only from completed low-drain missions---introducing severe \emph{survivorship bias}.
+    \item \textbf{Mischaracterized Warehouse Regeneration:} At safety-capped indoor speeds ($1.5\text{--}2.0\text{ m/s}$), horizontal wheel kinetic energy ($\frac{1}{2}mv^2$) is minuscule ($\approx 0.05\text{--}0.18\text{ Wh}$ per stop), serving primarily to eliminate friction-pad wear and chopper-resistor heat rather than extending range. Conversely, vertical servo-masts retrieving $250\text{ kg}$ pallets from $3.2\text{ m}$ Tier-3 racks store substantial gravitational potential energy ($mg\Delta h \approx 1.87\text{ Wh}$ per descent)~\cite{minav2013electric}.
+    \item \textbf{Charging Herd Stampedes \& Transformer Caps:} Identical return thresholds synchronize fleet charging cycles, causing dock queues and spiking facility transformer load when multiple $5\text{ kW}$ fast chargers engage simultaneously~\cite{zou2018large}.
+    \item \textbf{Post-Handoff Return-Trip Depletion:} Even when a robot aborts a task mid-aisle, residual payload-drain state, charger-bay thrashing across busy hubs, or rigid one-way aisle detours can exhaust its remaining reserve before docking.
+\end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\scriptsize\sffamily,
+    box/.style={draw=black!75, rounded corners=3pt, thick, align=center, text width=3.35cm, inner sep=5pt, minimum height=1.75cm, fill=blue!4},
+    bmsbox/.style={draw=teal!80!black, rounded corners=3pt, thick, align=center, text width=4.35cm, inner sep=5pt, minimum height=1.75cm, fill=teal!6},
+    robbox/.style={draw=orange!80!black, rounded corners=3pt, thick, align=center, text width=4.45cm, inner sep=5pt, minimum height=1.75cm, fill=orange!7},
+    lbl/.style={font=\scriptsize\sffamily, align=center, inner sep=2pt},
+    arr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, thick, draw=black!75}
+]
+    % Top Row: Relative horizontal spacing guarantees zero overlap!
+    \node[box] (wms) {\textbf{Stateful ABC WMS Engine}\\12 3-Tier Racks (120 Slots)\\Put-Walls P1--P4 \& Carrier Docks};
+    \node[bmsbox, right=2.45cm of wms] (auc) {\textbf{Conformal + BMS Auctioneer}\\EF Match (\texttt{FORK/GRIP/VISN}) \& Backhaul\\Split Conformal $q_{1-\varepsilon}$ + Censored Bounds\\Conformal Relay Split $\cdot$ Atomic \texttt{.tmp} Save};
+    \node[robbox, right=2.65cm of auc] (rob) {\textbf{30 Self-Aware ROS~2 AMM Nodes}\\PoNR Guard (\texttt{SPRINT}$\rightarrow$\texttt{CRUISE}$\rightarrow$\texttt{ECO})\\Safe Aisle Set-Down \& $0.64\times$ Limp-Home\\Nearest-Hub Lock \& Inductive Apron Hold};
+
+    % Bottom Row: Aligned directly beneath top row with generous 0.85cm vertical gap
+    \node[box, below=0.85cm of wms] (kiva) {\textbf{Visibility-Graph A* Router}\\Alternating $\blacktriangle/\blacktriangledown$ Kiva Aisles\\Emergency $<32\%$ Bypass};
+    \node[bmsbox, below=0.85cm of auc] (grid) {\textbf{4-Hub Microgrid Orchestrator}\\Transformer Cap $P_{\max}$ ($\text{kW}$)\\Priority ($<42\%$ SoC) vs.\ Top-Up Taper\\Anti-Herd Stagger \& $\ge 64\%$ Wave Undock};
+    \node[robbox, below=0.85cm of rob] (cell) {\textbf{$16\text{S}$ $\text{LiFePO}_4$ Electro-Thermal BMS}\\Nonlinear OCV + $I \cdot R_{\text{int}}(\text{SoH})$ Sag\\$I^2 R_{\text{int}}$ Heating \& $\ge 42^\circ\text{C}$ Thermal Derate\\Mast Gravity ($mg\Delta h$) + Wheel ($\frac{1}{2}mv^2$) Regen};
+
+    % Horizontal & Vertical Arrows with clean unobstructed labels
+    \draw[arr] (wms.east) -- node[lbl, above]{Orders /\\SKUs} (auc.west);
+    \draw[arr] (kiva.east) -- node[lbl, above]{Kiva A*\\Route Costs} (grid.west);
+    \draw[arr] (kiva.north) -- node[lbl, right]{Paths} (wms.south);
+    \draw[arr] (auc.east) -- node[lbl, above]{\texttt{/task\_assignment}\\(EF + Relay)} (rob.west);
+    \draw[arr] (grid.east) -- node[lbl, above]{\texttt{/swarm\_control}\\(Hub kW Throttles)} (cell.west);
+    \draw[arr] (rob.south) -- node[lbl, right]{Power / Regen} (cell.north);
+    \draw[arr] (auc.south) -- node[lbl, right]{Fleet SoC} (grid.north);
+
+    % Top Feedback Bus routed cleanly above all boxes
+    \draw[arr] (rob.north) -- ++(0, 0.55cm) -| node[pos=0.25, lbl, above]{\texttt{/robot\_states}, \texttt{/task\_completed}, \texttt{/task\_released} (Right-Censored Residuals + $3.0\text{ s}$ ACK Reconciliation)} (auc.north);
+\end{tikzpicture}%
+}
+\caption{Closed-loop architecture of the proposed ROS~2 battery-aware warehouse swarm, coupling stateful ABC intralogistics, Split Conformal risk-gated auctioning with right-censored abort bounds, 4-hub microgrid kW demand-response, and on-board $48\text{V}$ $\text{LiFePO}_4$ electro-thermal BMS + PoNR survival control.}
+\label{fig:arch}
+\end{figure*}
+
+To address these challenges holistically, this paper makes five contributions (illustrated in Fig.~\ref{fig:arch}):
+\begin{enumerate}
+    \item \textbf{Coupled $16\text{S}$ $\text{LiFePO}_4$ Electro-Thermal \& First-Principles Regen BMS:} A physics-grounded battery model integrating piecewise OCV, $\text{SoH}$-scaled internal resistance sag, Joule heating, active thermal derating, and exact Joule accounting of vertical mast lowering ($mg\Delta h$) versus horizontal wheel braking ($\frac{1}{2}mv^2$).
+    \item \textbf{Censored Split Conformal Risk Gate \& Strict Admission:} An online Normal--Normal Bayesian drain learner paired with a sliding-window Split Conformal quantile incorporating right-censored lower bounds from aborted missions, fault-step filtering, Conformal-consistent multi-leg relay splitting, and strict $1.0\times$ nominal auction admission.
+    \item \textbf{Zero-Stranding PoNR Survival \& Kiva One-Way Bypass:} An on-board multi-strategy controller (\texttt{SPRINT}, \texttt{CRUISE}, \texttt{ECO}, and $0.64\times$ unloaded \texttt{SAFE\_HANDOFF}) with nearest-online-hub locking and emergency shortest-path bypass of Kiva one-way rack aisles, eliminating return-trip deaths.
+    \item \textbf{Microgrid Demand-Response \& Anti-Herd Charging:} A shared hub transformer kW allocator prioritizing depleted ($<42\%$ SoC) AMRs over high-SoC tapers, combined with modular threshold staggering and $\ge 64\%$ peak-wave early undocking.
+    \item \textbf{Stateful ABC WMS \& Immersive 3D ROS~2 Digital Twin:} Full implementation across 30 heterogeneous ROS~2 Humble nodes on an $1800 \times 1000$ warehouse with 120 tracked 3-tier slots, dual-command backhaul chaining, atomic crash-safe state persistence, $3.0\text{ s}$ lost-ACK reconciliation, and a $10\text{ Hz}$ SSE 3D Isometric Mission Control interface.
+\end{enumerate}
+
+% ============================================================================
+\section{Related Work}
+% ============================================================================
+\subsection{Energy-Aware Multi-Robot Task Allocation}
+Market-based auction mechanisms are widely adopted for decentralized and centralized MRTA due to their computational tractability and graceful degradation~\cite{dias2006market,korsah2013comprehensive}. Energy-aware extensions incorporate remaining battery into bid costs~\cite{de2020energy} or enforce Control Barrier Functions (CBFs) for minimum SoC~\cite{notomista2019persistification}. However, fixed-reserve gates over-constrain short Golden-Zone picks while under-protecting cross-warehouse heavy pallet hauls, and standard CBF formulations rarely account for discrete task handoffs, multi-robot relay splitting, or heterogeneous end-effector constraints.
+
+\subsection{Chance Constraints and Conformal Prediction in Robotics}
+Chance-constrained optimization bounds the probability of constraint violation under uncertainty~\cite{blackmore2011chance}. When per-robot motor degradation is learned online via conjugate Bayesian filtering, Gaussian quantiles ($z_{1-\varepsilon}\sigma$) fail under heavy-tailed aisle congestion or friction spikes. Split Conformal Prediction~\cite{vovk2005algorithmic,angelopoulos2021gentle} has recently emerged in safe robotics~\cite{lindemann2023safe} to provide finite-sample, distribution-free coverage guarantees $\mathbb{P}(R_{n+1} \le q_{1-\varepsilon}) \ge 1 - \varepsilon$ under exchangeability. Our work extends conformal energy gating to multi-robot auctions by incorporating \emph{right-censored residuals} from low-battery task aborts and coupling conformal serviceability directly to automatic transport relay splitting.
+
+\subsection{Warehouse BMS, Regeneration, and Charger Scheduling}
+Electro-thermal $\text{LiFePO}_4$ models~\cite{hu2012comparative} and CC--CV charging curves are extensively studied in electric vehicles~\cite{zou2018large}, yet swarm robotics simulators almost universally rely on linear percentage counters. Similarly, industrial forklift studies show that electro-hydraulic or ball-screw mast lowering recovers $40\text{--}65\%$ of lifting potential energy~\cite{minav2013electric}, whereas low-speed floor braking yields negligible SoC gain. At the facility level, Kiva-style G2P systems~\cite{wurman2008coordinating,azadeh2019robotized} employ one-way aisles and ABC velocity slotting to boost pick rates, but rarely co-optimize slotting and dual-command backhauls alongside pack $\text{SoH}$, cell temperature, and charging-hub transformer caps.
+
+% ============================================================================
+\section{Electro-Thermal $\text{LiFePO}_4$ BMS \& Regeneration Physics}
+% ============================================================================
+Each mobile manipulator $i \in \{1,\dots,N\}$ carries a $48\text{V}$ nominal ($16\text{S}$ $\text{LiFePO}_4$) pack with nominal capacity $C_{\text{nom}} = 1500\text{ Wh}$ and State-of-Health $\text{SoH}_i \in [80\%, 100\%]$, yielding usable capacity $C_i = C_{\text{nom}}(\text{SoH}_i / 100)$.
+
+\subsection{Piecewise Open-Circuit Voltage and Ohmic Load Sag}
+Unlike NMC chemistries, $\text{LiFePO}_4$ cells exhibit a flat two-phase lithiation plateau around $3.25\text{--}3.31\text{ V/cell}$ ($52.0\text{--}53.0\text{ V}$ pack), making naive voltage-threshold cutoffs unreliable without Coulomb-counted SoC $s_i \in [0, 100]\%$. We model pack open-circuit voltage $V_{\text{ocv}}(s_i)$ via a four-region continuous curve capturing the steep sub-$10\%$ discharge knee, plateau, and $>85\%$ charge knee:
+\begin{equation}
+V_{\text{ocv}}(s) = \begin{cases}
+44.80 + 0.480\,s, & 0 \le s < 10, \\
+49.60 + 0.160\,(s - 10), & 10 \le s < 20, \\
+51.20 + 0.028\,(s - 20), & 20 \le s \le 85, \\
+53.02 + 0.252\,(s - 85), & 85 < s \le 100.
+\end{cases}
+\label{eq:ocv}
+\end{equation}
+Pack internal resistance grows with aging according to $R_{\text{int}}(\text{SoH}_i) = R_0 \big(1 + \kappa_R (100 - \text{SoH}_i)\big)$, with $R_0 = 42\text{ m}\Omega$ and $\kappa_R = 0.032$. Under instantaneous current $I_i$ ($I_i < 0$ discharging, $I_i > 0$ charging/regenerating), terminal voltage is:
+\begin{equation}
+V_{\text{term},i} = \text{clip}\!\left(V_{\text{ocv}}(s_i) + I_i R_{\text{int}}(\text{SoH}_i),\; 42.0\text{ V},\; 58.4\text{ V}\right).
+\label{eq:vterm}
+\end{equation}
+Cumulative discharged energy $W_{\text{used},i}$ slowly ages the pack at $0.02\%$ $\text{SoH}$ per full equivalent cycle ($2 C_{\text{nom}}$ throughput).
+
+\subsection{Lumped Electro-Thermal Dynamics and Active Derating}
+Cell temperature $T_i$ evolves via Joule heating balanced against Newtonian convective cooling to warehouse ambient $T_{\text{amb}}$:
+\begin{equation}
+\frac{dT_i}{dt} = \alpha_{\text{J}} \left(\frac{|I_i|}{I_{\text{ref}}}\right)^{\!2} \!\big(1 + \kappa_T (100 - \text{SoH}_i)\big) - h_{\text{conv}}(T_i - T_{\text{amb}}),
+\label{eq:thermal}
+\end{equation}
+where $I_{\text{ref}} = 34\text{ A}$, $\alpha_{\text{J}} \in \{0.30, 0.40\}\text{ }^\circ\text{C/s}$ (discharge/charge), and $h_{\text{conv}} = 0.052\text{ s}^{-1}$. When $T_i \ge T_{\lim}$ ($42^\circ\text{C}$):
+\begin{itemize}
+    \item \textbf{In-Aisle Derating:} Any robot in high-current \texttt{DIRECT\_SPRINT} ($1.15\times$ drive power) autonomously downshifts to \texttt{ECO\_CONSERVE} ($0.75\times$ drive power).
+    \item \textbf{Docked Charge Taper:} Charging current scales by $\gamma_{\text{th}}(T_i) = \max\!\big(0.35,\, 1 - 0.08(T_i - T_{\lim})\big)$, transitioning the stall state to \texttt{THERMAL\_TAPER}.
+\end{itemize}
+
+\subsection{First-Principles Regeneration: Wheel $\frac{1}{2}mv^2$ vs.\ Mast $mg\Delta h$}
+A key physical insight of our model is distinguishing horizontal kinetic braking from vertical mast lowering. Let $m_{\text{ch}}(e_i)$ denote chassis mass ($220\text{ kg}$ for \texttt{FORK}, $165\text{ kg}$ for \texttt{GRIP}, $145\text{ kg}$ for \texttt{VISN}), $m_{\text{carr}}(e_i)$ denote vertical mast carriage mass ($82, 38, 22\text{ kg}$), and $m_p \in [0, 250]\text{ kg}$ denote SKU payload mass.
+
+\subsubsection{Horizontal Wheel Braking}
+Indoor warehouse AMRs are safety-limited around $v_0 = 2.0\text{ m/s}$. Decelerating to rest recovers kinetic energy:
+\begin{equation}
+\Delta E_{\text{wheel}} = \frac{1}{3600} \left(\frac{1}{2}\big(m_{\text{ch}}(e_i) + m_p\big) v_i^2 \,\zeta_{\text{dec}}\, \eta_{\text{wheel}}\right) \text{ [Wh]},
+\label{eq:wheel_regen}
+\end{equation}
+where $\eta_{\text{wheel}} \approx 0.525$ accounts for gearbox back-driving and inverter losses, and $\zeta_{\text{dec}} \in \{0.45, 1.0\}$ represents partial aisle-yield vs.\ full arrival stops. Even for a heavy $470\text{ kg}$ loaded \texttt{FORK} robot stopping from $2.0\text{ m/s}$, $\Delta E_{\text{wheel}} \approx 0.14\text{ Wh}$ ($<0.01\%$ SoC). In warehouse robotics, wheel regeneration is therefore retained primarily for \emph{zero-wear electromagnetic service braking} (avoiding brake-pad dust in cold/clean zones) and sinking deceleration pulses into $\text{LiFePO}_4$ cells rather than heating internal chopper resistors.
+
+\subsubsection{Vertical Servo-Mast Gravity Recuperation}
+When retrieving a tote or pallet from a 3-tier rack ($\Delta h_1 = 0.08\text{ m}$, $\Delta h_2 = 1.55\text{ m}$, $\Delta h_3 = 3.20\text{ m}$) down to deck transport height, back-driving the ball-screw servo mast ($\eta_{\text{mast}} \approx 0.645$) recovers:
+\begin{equation}
+\Delta E_{\text{mast}} = \frac{1}{3600} \Big(\big(m_{\text{carr}}(e_i) + m_p\big) g \Delta h_{\text{tier}}\, \eta_{\text{mast}}\Big) \text{ [Wh]}.
+\label{eq:mast_regen}
+\end{equation}
+Lowering a $250\text{ kg}$ Zone-C pallet on an $82\text{ kg}$ \texttt{FORK} carriage from Tier~3 ($\Delta h_3 = 3.20\text{ m}$) yields $\Delta E_{\text{mast}} = \mathbf{1.87\text{ Wh}}$---more than $\mathbf{13\times}$ a loaded wheel stop and $\mathbf{29\times}$ an unloaded wheel stop ($0.064\text{ Wh}$). Both components are tracked separately in ROS~2 telemetry as $W_{\text{wheel},i}$ and $W_{\text{mast},i}$.
+
+% ============================================================================
+\section{Conformal Risk-Gated Auction \& Zero-Stranding Survival}
+% ============================================================================
+
+\subsection{Online Bayesian Drain Learning with Censored Residuals}
+Each robot exhibits an unknown true drain multiplier $\theta_i \in [1.0, 1 + \nu]$ plus per-mission stochastic variation $\xi_{i,k} \sim \mathcal{D}$ (congestion, floor friction, payload variance). For mission $k$ with nominal pre-return energy $E_{\text{nom},k}$ and measured SoC drop $\Delta s_{i,k}$:
+\begin{enumerate}
+    \item \textbf{Fault-Step Filtering:} Discrete external fault injections or instantaneous cell-sag anomalies ($\Delta s_{i,k} / E_{\text{nom},k} > 2.25$) are rejected so step disturbances do not corrupt continuous motor-drain calibration.
+    \item \textbf{Out-of-Sample Residual Recording:} Prior to updating robot $i$'s Normal--Normal posterior $\mathcal{N}(\hat{\mu}_i, \hat{\sigma}_i^2)$, the out-of-sample residual $r_k = \Delta s_{i,k} / E_{\text{nom},k} - \hat{\mu}_i$ is appended to a sliding window $\mathcal{R}$ of length $M = 500$.
+    \item \textbf{Right-Censored Abort Bounds:} When a robot aborts mission $k$ mid-way due to low battery after spending $\Delta s_{i,k}$, discarding the sample biases $\mathcal{R}$ downward. Using the full mission nominal $E_{\text{nom},k}^{\text{full}}$ as a conservative upper-bound denominator yields a strict lower bound $\underline{\theta}_{i,k} = \Delta s_{i,k} / E_{\text{nom},k}^{\text{full}} \le \theta_{i,k}^{\text{true}}$. Whenever $\underline{\theta}_{i,k} > \hat{\mu}_i$, we append the right-censored residual $r_k^{\text{cens}} = \min(0.55, \underline{\theta}_{i,k} - \hat{\mu}_i)$ to $\mathcal{R}$ and perform a half-precision Bayesian update.
+\end{enumerate}
+
+\subsection{Split Conformal Admission Gate and Strict ECO Invariant}
+Given risk budget $\varepsilon \in (0, 0.5)$ (default $\varepsilon = 0.01$) and $|\mathcal{R}| = n \ge 20$ sorted residuals $r_{(1)} \le \dots \le r_{(n)}$, the finite-sample Split Conformal quantile is:
+\begin{equation}
+q_{1-\varepsilon} = \max\!\left(0,\; r_{\left(\lceil (n+1)(1-\varepsilon) \rceil\right)}\right).
+\label{eq:conformal}
+\end{equation}
+For candidate robot $i$ evaluating a task with nominal energy $E_{\text{tot}}$ (approach + lift/work + loaded carry + nearest-hub return) and docking maneuver allowance $E_{\text{dock}}$, the planned energy budget is:
+\begin{equation}
+E_{\text{plan}}(i, j) = (E_{\text{tot}} + E_{\text{dock}}) \cdot (\hat{\mu}_i + q_{1-\varepsilon}),
+\label{eq:planned}
+\end{equation}
+falling back smoothly to the parametric Bayesian bound $(\hat{\mu}_i + z_{1-\varepsilon}\sqrt{\hat{\sigma}_i^2 + \eta^2(\hat{\sigma}_i^2 + \hat{\mu}_i^2)})$ during cold start ($n < 20$). Robot $i$ is eligible if and only if $s_i - E_{\text{plan}}(i, j) \ge s_{\text{floor}}$ ($5\%$) and end-effector $e_i$ matches task requirement $e_j^{\text{req}}$.
+
+\textbf{Strict Admission Invariant:} While robots possess an on-board \texttt{ECO\_CONSERVE} mode ($0.75\times$ drive energy), pre-discounting $E_{\text{tot}}$ at auction time weakens the $1-\varepsilon$ coverage guarantee if congestion prevents eco savings. We therefore enforce full $1.0\times$ nominal energy in~\eqref{eq:planned}, reserving \texttt{ECO\_CONSERVE} strictly as an on-board margin buffer. Furthermore, single-robot serviceability $s_{\max} - E_{\text{plan}}^{\text{best}} \ge s_{\text{floor}}$ is evaluated under the active Conformal quantile: any cross-warehouse task exceeding single-AMR Conformal range (or unassignable despite $\ge 90\%$ SoC idle capable peers) is automatically split into $2\text{--}4$ obstacle-clear relay legs.
+
+\subsection{BMS-Health \& Dual-Command Backhaul Auction Cost}
+Among Conformal-eligible robots (idle or lookahead-queueable with one active task), bid cost $J(i, j)$ combines travel lead $L_i$, Kiva-routed A* approach distance $d_{\text{A}^*}$, energy, workload $W_i$, electro-thermal pack protection $P_{\text{BMS}}$, and dual-command backhaul chaining bonus $B_{\text{bh}}$:
+\begin{align}
+J(i,j) &= \max\!\Big(1,\; L_i + d_{\text{A}^*}(p_i, p_j^{\text{pick}}) + w_E E_{\text{need}} + w_W W_i \nonumber\\
+&\qquad\quad + P_{\text{BMS}}(i, E_{\text{need}}, j) - B_{\text{bh}}(p_i, j)\Big),
+\label{eq:bid}
+\end{align}
+where $P_{\text{BMS}}$ penalizes warm packs ($T_i > T_{\lim} - 3.5^\circ\text{C}$), protects lower-$\text{SoH}$ packs ($<94\%$) from heavy hauls ($E_{\text{need}} > 16\%$), and adds a $+220$ peer-rescue penalty on tasks previously handed off by robot $i$ so fresh peers rescue dropped loads. Conversely, $B_{\text{bh}}$ grants up to $58$ cost units when a robot finishing a Put-Wall delivery immediately chains an adjacent \texttt{empty\_tote} or \texttt{ship\_cage} return haul ($<185\text{ u}$), slashing empty deadhead travel. Algorithm~\ref{alg:auction} summarizes the fault-tolerant allocator loop, which also performs $3.0\text{ s}$ unacknowledged-assignment reconciliation and atomic \texttt{.tmp} + \texttt{os.replace} state checkpointing.
+
+\begin{algorithm}[t]
+\caption{Conformal BMS Auction \& Relay Orchestrator}
+\label{alg:auction}
+\begin{algorithmic}[1]
+\Require Pending tasks $\mathcal{T}_P$, fleet views $\mathcal{V}$, residuals $\mathcal{R}$, hub cap $P_{\max}$
+\State Reconcile tasks unacknowledged on \texttt{/robot\_states} for $\ge 3.0\text{ s}$
+\State Update hub throttles $\{\tau_i\}$ via two-tier kW demand-response
+\State Compute $q_{1-\varepsilon}$ from $\mathcal{R}$ via~\eqref{eq:conformal} (or Gaussian prior if $|\mathcal{R}| < 20$)
+\For{each $j \in \mathcal{T}_P$ sorted by $(-p_j, -\text{relocated}_j, \text{id}_j)$}
+    \If{not $\textsc{ConformalServiceable}(j, q_{1-\varepsilon})$ or $|\text{refused}_j| \ge 3$}
+        \State Split $j$ into obstacle-free Conformal-feasible relay legs
+    \EndIf
+    \State $\mathcal{C} \gets \{i \in \mathcal{V} \mid e_i = e_j^{\text{req}} \land s_i - E_{\text{plan}}(i,j) \ge s_{\text{floor}}\}$
+    \If{$\mathcal{C} = \emptyset$ and $\exists i : e_i = e_j^{\text{req}} \land s_i \ge 90\%$ and $\text{legs}_j = 1$}
+        \State Split $j$ into cross-warehouse relay legs; recompute $\mathcal{C}$
+    \EndIf
+    \If{$\mathcal{C} \neq \emptyset$}
+        \State $i^* \gets \arg\min_{i \in \mathcal{C}} J(i, j)$ via~\eqref{eq:bid}; dispatch $j \rightarrow i^*$
+    \EndIf
+\EndFor
+\State Periodically persist $(\mathcal{T}, \text{beliefs}, \mathcal{R})$ atomically via \texttt{.tmp} rename
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{On-Board PoNR Survival Guardian \& Kiva Emergency Bypass}
+Every $0.1\text{ s}$ tick, each active robot independently verifies survival against its sacred escape reserve from current pose $(x_i, y_i)$ to the nearest \emph{online} charging hub $h^*(x_i, y_i)$:
+\begin{equation}
+E_{\text{esc}}(x_i, y_i, \gamma_d) = \big(E_{\text{travel}}(d_{\text{A}^*}(x_i, y_i, h^*)) \cdot \gamma_d + E_{\text{pad}}\big)\theta_i \kappa_{\text{det}} + s_{\text{floor}}.
+\label{eq:ponr}
+\end{equation}
+As illustrated in Fig.~\ref{fig:ponr}, if predicted post-mission margin tightens under \texttt{DIRECT\_SPRINT} ($1.16\times$ speed, $1.15\times$ power) or \texttt{NOMINAL\_CRUISE} ($1.0\times$), the robot downshifts to \texttt{ECO\_CONSERVE} ($0.78\times$ speed, $0.75\times$ power). If even \texttt{ECO\_CONSERVE} cannot finish safely---or if $s_i \le E_{\text{esc}}(x_i, y_i, 0.78) + 3.2\%$---the robot triggers \texttt{SAFE\_HANDOFF}:
+\begin{enumerate}
+    \item Places any carried tote/pallet at an aisle-clamped, charger-clear rescue coordinate $(x_{\text{safe}}, y_{\text{safe}})$, resetting payload anomaly state and escalating the task to \texttt{P5} rescue priority.
+    \item Engages unloaded limp-home propulsion ($\gamma_d = 0.64$, $-36\%$ drive power).
+    \item Locks strictly onto the single nearest online hub when $s_i < 32\%$ (eliminating multi-hub bounce thrashing) and activates an \emph{emergency shortest-path bypass} over Kiva one-way aisle penalties ($4.2\times$ counter-flow weight during normal operations $\rightarrow 1.0\times$ direct Euclidean A* during $<32\%$ limp-home).
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize\sffamily]
+    % Shaded zones
+    \fill[red!14] (0,0) rectangle (1.65,2.85);
+    \fill[green!12] (1.65,0) rectangle (6.40,2.85);
+    \fill[cyan!10] (6.40,0) rectangle (8.00,2.85);
+
+    % Axes
+    \draw[-{Stealth}, thick] (0,0) -- (8.35,0);
+    \draw[-{Stealth}, thick] (0,0) -- (0,3.25);
+    \node[rotate=90, above] at (-0.32, 1.55) {Normalized Current / OCV};
+    \node at (4.0, -0.56) {Pack State-of-Charge $s_i$ (\%)};
+
+    \draw[dashed, red!75!black, thick] (1.65,0) -- (1.65,2.92) node[above, fill=white, inner sep=1.5pt] {PoNR $E_{\text{esc}}$};
+    \draw[dashed, blue!75!black, thick] (6.40,0) -- (6.40,2.92) node[above, fill=white, inner sep=1.5pt] {80\% CV Knee};
+
+    % CC-CV Current curve (teal)
+    \draw[very thick, teal!85!black] (0.05,2.40) -- (6.40,2.40) -- (8.00,0.65);
+    \node[teal!80!black] at (4.05, 2.62) {\textbf{Fast CC ($1.0\times$)} $\rightarrow$ \textbf{CV Taper}};
+
+    % LiFePO4 OCV curve (orange)
+    \draw[very thick, orange!90!black] (0.05,0.55) -- (0.80,1.35) -- (1.65,1.65) -- (6.80,1.98) -- (8.00,2.65);
+    \node[orange!85!black] at (4.15, 1.45) {$16\text{S}$ $\text{LiFePO}_4$ Plateau ($51.2\text{--}53.0\text{ V}$)};
+
+    % Labels
+    \node[red!75!black, align=center] at (0.82, 0.88) {\textbf{Sacred}\\\textbf{Return}};
+    \node[green!45!black, align=center] at (4.05, 0.45) {\textbf{20--82\% Optimal Window}\\(Stagger + $\ge 64\%$ Undock)};
+    \node[cyan!55!black, align=center] at (7.22, 1.15) {Slow\\CV};
+
+    % Ticks
+    \foreach \x/\lbl in {0/0, 1.6/20, 3.2/40, 4.8/60, 6.4/80, 8.0/100} {
+        \draw (\x,0) -- (\x,-0.08) node[below] {\lbl};
+    }
+\end{tikzpicture}%
+}
+\caption{Coupled $16\text{S}$ $\text{LiFePO}_4$ OCV plateau, CC--CV charging taper, PoNR survival envelope, and $20\text{--}82\%$ sweet-spot operating window.}
+\label{fig:ponr}
+\end{figure}
+
+% ============================================================================
+\section{Facility Microgrid \& Anti-Herd Smart Charging}
+% ============================================================================
+In an industrial warehouse, $H = 4$ charging hubs (12 parallel inductive stalls per hub) each operate under a shared transformer power ceiling $P_{\max}$ (e.g., $20\text{--}52\text{ kW/hub}$). A stall delivering fast CC charging at $5\%/\text{s}$ draws $p_{\text{cc}} = 5.2\text{ kW}$, tapering above $80\%$ SoC by $\gamma_{\text{cv}}(s_i) = \max\big(0.22, 1 - 0.78(s_i - 80)/20\big)$.
+
+\subsection{Two-Tier Priority Demand-Response}
+Let $\mathcal{D}_h$ be the set of AMRs docked at hub $h$ with unthrottled demand $p_i^0 = p_{\text{cc}} \gamma_{\text{cv}}(s_i)$. Whenever $\sum_{i \in \mathcal{D}_h} p_i^0 > P_{\max}$, we partition $\mathcal{D}_h$ into urgent low-SoC arrivals $\mathcal{U}_h = \{i \in \mathcal{D}_h \mid s_i < 42\%\}$ (total demand $P_{\mathcal{U}}$) and top-ups $\mathcal{O}_h = \mathcal{D}_h \setminus \mathcal{U}_h$ (total demand $P_{\mathcal{O}}$):
+\begin{equation}
+\tau_i = \begin{cases}
+\max\!\big(0.25,\, \min(1.0,\, P_{\max} / P_{\mathcal{U}})\big), & i \in \mathcal{U}_h, \\[4pt]
+\max\!\big(0.25,\, \min(1.0,\, \max(0, P_{\max} - P_{\mathcal{U}}) / P_{\mathcal{O}})\big), & i \in \mathcal{O}_h.
+\end{cases}
+\label{eq:microgrid}
+\end{equation}
+Depleted robots returning from handoffs thus receive $100\%$ fast-CC priority while $>42\%$ top-ups smoothly throttle down to $25\%$, preventing transformer breaker trips without stalling fleet recovery.
+
+\subsection{Anti-Herd Staggering \& Surge Opportunity Undocking}
+To break charging synchronization across $N = 30$ AMRs, per-robot idle-return and charge-cutoff thresholds are deterministically staggered via coprime modular offsets:
+\begin{align}
+s_{\text{low},i} &= \text{clip}\!\big(s_{\text{low}} + ((7i) \bmod 13) - 4,\; 18\%,\; 55\%\big), \\
+s_{\text{res},i} &= \text{clip}\!\big(s_{\text{res}} + ((5i) \bmod 9) - 4,\; 55\%,\; 98\%\big).
+\end{align}
+Additionally, when pending WMS orders surge ($\ge 4$ waiting tasks), docked AMRs with $s_i \ge 64\%$ and $T_i < T_{\lim} - 1^\circ\text{C}$ execute \emph{opportunity early undocking}, bypassing the slow $>80\%$ CV taper to absorb peak fulfillment waves.
+
+% ============================================================================
+\section{ROS~2 Implementation \& Experimental Evaluation}
+% ============================================================================
+\subsection{Warehouse Digital Twin \& ROS~2 Node Architecture}
+The complete system is implemented in Python and C++ IDL (\texttt{swarm\_interfaces}) on ROS~2 Humble inside a reproducible Docker stack. To support 30 concurrent AMRs at up to $8\times$ real-time speed on commodity multi-core hardware without DDS process bloat, AMRs execute as independent \texttt{rclpy} \texttt{RobotNode} instances grouped across three \texttt{SingleThreadedExecutor} worker processes publishing \texttt{/robot\_states} at $16.6\text{ Hz}$, coordinated by \texttt{allocator\_node} ($5\text{ Hz}$) and bridged via \texttt{dashboard\_node} ($10\text{ Hz}$ Server-Sent Events) to a 3D Isometric / 2D CAD Mission Control interface with cursor-anchored macro zoom ($0.5\times\text{--}7.5\times$), DVR replay, and live explainable auction inspection (\texttt{ExplainTask.srv}).
+
+The $1800 \times 1000$ facility comprises 4 West receiving docks (\texttt{W1--W4}), 12 three-tier racks slotted by ABC velocity (\texttt{C1--C4} bulk reserve, \texttt{B1--B4} standard/cold, \texttt{A1--A4} Golden fast-movers; 120 discrete inventory slots), 8 alternating Kiva one-way vertical aisles, 4 central charging hubs (48 stalls), 4 G2P Put-Walls (\texttt{P1--P4}), and 4 East carrier docks (\texttt{E1--E4}). The 30-robot fleet is partitioned into $30\%$ \texttt{FORK}, $44\%$ \texttt{GRIP}, and $26\%$ \texttt{VISN} manipulators.
+
+\subsection{Multi-Seed Policy Comparison}
+We evaluate four policies across 5 random seeds ($360\text{ s}$ simulated operation per run, $22\%$ mid-mission surprise anomaly rate, heterogeneous drain $\theta_i \in [1.0, 1.3]$):
+\begin{enumerate}
+    \item \textbf{Battery-Blind Greedy:} Nearest capable AMR without battery admission or PoNR abort.
+    \item \textbf{Fixed $20\%$ Reserve:} Static $20\%$ reserve gate, no online drain learning, unthrottled hubs, 2-way aisles.
+    \item \textbf{Bayesian Gaussian ($\varepsilon = 1\%$):} Online Normal--Normal chance constraint without Conformal residuals, microgrid cap, or Kiva flow.
+    \item \textbf{Proposed Full System:} Censored Split Conformal ($\varepsilon = 1\%$), $16\text{S}$ $\text{LiFePO}_4$ BMS, mast + wheel regen, $32\text{ kW/hub}$ microgrid cap, anti-herd stagger, and Kiva 1-way aisles.
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\caption{Multi-Seed 30-AMR Warehouse Performance ($N=5$ Seeds $\times$ $360\text{ s}$, $22\%$ Mid-Mission Anomaly Rate, Mean $\pm$ SD)}
+\label{tab:main}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Allocation \& BMS Policy} & \textbf{Completed Orders} & \textbf{Stranded (Dead)} & \textbf{Floor Viol.\ (\%)} & \textbf{Net Wh / Order} & \textbf{Regen (Wh)} & \textbf{Peak Hub Load} & \textbf{20--82\% Window} & \textbf{Relays / Backhauls} \\
+\midrule
+1. Battery-Blind Greedy & $85.0 \pm 14.0$ & $15.20 \pm 2.59$ & $12.78\%$ & $577.2$ & $0.0$ & $42.6\text{ kW}$ & $3.8\%$ & $0.0 \; / \; 1.2$ \\
+2. Legacy Fixed $20\%$ Reserve & $195.6 \pm 5.6$ & $\mathbf{0.00 \pm 0.00}$ & $\mathbf{0.00\%}$ & $512.9$ & $0.0$ & $43.7\text{ kW}$ & $78.0\%$ & $0.8 \; / \; 11.8$ \\
+3. Parametric Bayesian Gaussian & $195.0 \pm 7.2$ & $\mathbf{0.00 \pm 0.00}$ & $\mathbf{0.00\%}$ & $522.3$ & $0.0$ & $42.5\text{ kW}$ & $\mathbf{87.4\%}$ & $9.0 \; / \; 6.6$ \\
+\textbf{4. Proposed (Conformal + BMS + Grid)} & $\mathbf{182.0 \pm 6.0}$ & $\mathbf{0.00 \pm 0.00}$ & $\mathbf{0.00\%}$ & $563.7^{\dagger}$ & $\mathbf{72.3}$ & $\mathbf{32.0\text{ kW}}$ & $78.0\%$ & $\mathbf{20.6 \; / \; 9.4}$ \\
+\bottomrule
+\multicolumn{9}{l}{\footnotesize $^{\dagger}$Includes $+18\%$ structural Kiva one-way circulation path length to eliminate head-on narrow-aisle standoffs while capping hub power at $32.0\text{ kW}$.}
+\end{tabular}%
+}
+\end{table*}
+
+Table~\ref{tab:main} reports the empirical results. Battery-Blind Greedy loses half the fleet ($15.20 / 30$ robots stranded in aisles), collapsing throughput to $85.0$ orders. All three PoNR-protected policies achieve \textbf{zero robot deaths ($0.00$)} and \textbf{$0.00\%$ safety-floor violations}. Crucially, while Fixed-$20\%$ and Gaussian spike hub transformer power to $43.7\text{ kW}$ and $42.5\text{ kW}$, our Proposed stack strictly respects the $\mathbf{32.0\text{ kW}}$ transformer ceiling ($-26.8\%$ peak shaving), executes $20.6$ Conformal-safe multi-robot relays and $9.4$ chained backhauls per run, keeps $78.0\%$ of packs inside the optimal $20\text{--}82\%$ $\text{LiFePO}_4$ window, and harvests $72.3\text{ Wh}$ of regenerative energy ($35.2\text{ Wh}$ mast gravity + $37.1\text{ Wh}$ wheel braking across all stops).
+
+\subsection{Tail-Risk Calibration \& Regeneration Physics Breakdown}
+To isolate central admission calibration from on-board PoNR rescue under heavy-tailed drain spikes ($6\%$ right-tail events in $[1.42\times, 1.56\times]$, target $\varepsilon = 2.0\%$, 20 seeds $\times$ 300 missions), Table~\ref{tab:calib} compares Gaussian against Split Conformal with and without right-censored abort bounds. Standard Gaussian violates the risk bound $7.00\%$ of the time ($3.5\times$ over budget). Naive Conformal trained only on completed missions suffers survivorship bias ($7.27\%$ violation), whereas our \textbf{Conformal + Censored} estimator cuts tail violations by $\mathbf{59.0\%}$ down to $2.98\%$.
+
+Table~\ref{tab:regen} summarizes single-event first-principles regeneration measurements from our unit-verified physics engine, confirming that Tier-3 heavy pallet lowering ($1.87\text{ Wh}$) recovers $29.2\times$ the energy of an unloaded $2.0\text{ m/s}$ stop ($0.064\text{ Wh}$).
+
+\begin{table}[t]
+\centering
+\caption{Heavy-Tailed Admission Risk Calibration ($\varepsilon = 2.0\%$ Target, 20 Seeds)}
+\label{tab:calib}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcc}
+\toprule
+\textbf{Central Risk Gate} & \textbf{Empirical Violation} & \textbf{Tail Error vs.\ Gaussian} \\
+\midrule
+Parametric Bayesian Gaussian & $7.00\%$ & --- \\
+Split Conformal (Exact Only) & $7.27\%$ & $+3.9\%$ (Survivorship Bias) \\
+\textbf{Split Conformal + Censored} & $\mathbf{2.98\%}$ & $\mathbf{-59.0\%}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Single-Event First-Principles Regeneration ($\eta_{\text{regen}} = 0.30$)}
+\label{tab:regen}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcc}
+\toprule
+\textbf{Physical Event} & \textbf{Governing Law} & \textbf{Mass / $\Delta h$ or $v$} & \textbf{Recovered Wh} \\
+\midrule
+Unloaded \texttt{FORK} Stop & $\frac{1}{2}m_{\text{ch}}v^2\eta_{\text{whl}}$ & $220\text{ kg},\; 2.0\text{ m/s}$ & $0.064\text{ Wh}$ \\
+Loaded \texttt{FORK} Sprint Stop & $\frac{1}{2}m_{\text{tot}}v^2\eta_{\text{whl}}$ & $470\text{ kg},\; 2.3\text{ m/s}$ & $0.181\text{ Wh}$ \\
+Tier-3 \texttt{GRIP} Tote Lower & $m_{\text{tot}}g\Delta h_3\eta_{\text{mast}}$ & $62\text{ kg},\; 3.20\text{ m}$ & $0.349\text{ Wh}$ \\
+Tier-2 \texttt{FORK} Pallet Lower & $m_{\text{tot}}g\Delta h_2\eta_{\text{mast}}$ & $332\text{ kg},\; 1.55\text{ m}$ & $0.908\text{ Wh}$ \\
+\textbf{Tier-3 \texttt{FORK} Pallet Lower} & $m_{\text{tot}}g\Delta h_3\eta_{\text{mast}}$ & $332\text{ kg},\; 3.20\text{ m}$ & $\mathbf{1.874\text{ Wh}}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Chaos Resilience and Software Verification}
+The software stack is validated by $74$ automated unit and multi-robot integration tests plus a live 30-node ROS~2 Humble fault-injection smoke test (\texttt{smoke.sh}) verifying mid-mission brownout handoff and peer completion. Under simultaneous live stress tests---$5\times$ instantaneous PoNR brownouts, $20\text{ kW}$ hub microgrid caps, $40^\circ\text{C}$ ambient heatwaves, Charging Hub~2 blackouts, and dynamic A* hazmat aisle spills---the fleet sustains continuous order packing with zero stranded robots.
+
+% ============================================================================
+\section{Conclusion}
+% ============================================================================
+We presented a unified electro-thermal BMS, censored Split Conformal task auction, Kiva-guided PoNR survival controller, and microgrid demand-response architecture for heterogeneous warehouse mobile manipulator swarms. By grounding regeneration in exact kinetic and gravitational physics, eliminating survivorship bias in distribution-free risk gating, keeping \texttt{ECO\_CONSERVE} strictly robot-side, and coordinating charger power across hubs, our 30-AMR ROS~2 system achieves zero robot stranding and $26.8\%$ lower peak grid demand. Future work will deploy the allocator and $16\text{S}$ $\text{LiFePO}_4$ BMS bridge onto physical differential-drive manipulators via ROS~2 \texttt{Nav2} and \texttt{ros2\_control}.
+
+\begin{thebibliography}{99}
+\bibitem{wurman2008coordinating}
+P.~R. Wurman, R.~D'Andrea, and M.~Mountz, ``Coordinating hundreds of cooperative, autonomous vehicles in warehouses,'' \emph{AI Magazine}, vol.~29, no.~1, pp.~9--20, 2008.
+
+\bibitem{azadeh2019robotized}
+K.~Azadeh, R.~De~Koster, and D.~Roy, ``Robotized and automated warehouse systems: Review and recent developments,'' \emph{Transp. Sci.}, vol.~53, no.~4, pp.~917--945, 2019.
+
+\bibitem{fragapane2021planning}
+G.~Fragapane, R.~De~Koster, F.~Sgarbossa, and J.~O. Strandhagen, ``Planning and control of autonomous mobile robots for intralogistics: Literature review and research agenda,'' \emph{Eur. J. Oper. Res.}, vol.~294, no.~2, pp.~405--426, 2021.
+
+\bibitem{de2020energy}
+E.~De~Ryck, M.~Versteyhe, and F.~Debrouwere, ``Automated guided vehicle systems, state-of-the-art control algorithms and techniques,'' \emph{J. Manuf. Syst.}, vol.~54, pp.~152--173, 2020.
+
+\bibitem{notomista2019persistification}
+G.~Notomista and M.~Egerstedt, ``Persistification of robotic tasks,'' \emph{IEEE Trans. Control Syst. Technol.}, vol.~29, no.~2, pp.~756--767, 2021.
+
+\bibitem{hu2012comparative}
+X.~Hu, S.~Li, and H.~Peng, ``A comparative study of equivalent circuit models for Li-ion batteries,'' \emph{J. Power Sources}, vol.~198, pp.~359--367, 2012.
+
+\bibitem{lindemann2023safe}
+L.~Lindemann, M.~Cleaveland, G.~Shim, and G.~J. Pappas, ``Safe planning in dynamic environments using conformal prediction,'' \emph{IEEE Robot. Autom. Lett.}, vol.~8, no.~8, pp.~5116--5123, 2023.
+
+\bibitem{minav2013electric}
+T.~A. Minav, L.~I.~E. Laurila, and J.~J. Pyrh{\"o}nen, ``Analysis of electro-hydraulic lifting system's energy efficiency with direct electric drive pump control,'' \emph{Autom. Constr.}, vol.~30, pp.~144--150, 2013.
+
+\bibitem{zou2018large}
+Y.~Zou, X.~Hu, H.~Ma, and S.~E. Li, ``Combined state of charge and state of health estimation over lithium-ion battery cell cycle lifespan for electric vehicles,'' \emph{J. Power Sources}, vol.~273, pp.~793--803, 2015.
+
+\bibitem{dias2006market}
+M.~B. Dias, R.~Zlot, N.~Kalra, and A.~Stentz, ``Market-based multirobot coordination: A survey and analysis,'' \emph{Proc. IEEE}, vol.~94, no.~7, pp.~1257--1270, 2006.
+
+\bibitem{korsah2013comprehensive}
+G.~A. Korsah, A.~Stentz, and M.~B. Dias, ``A comprehensive taxonomy for multi-robot task allocation,'' \emph{Int. J. Robot. Res.}, vol.~32, no.~12, pp.~1495--1512, 2013.
+
+\bibitem{blackmore2011chance}
+L.~Blackmore, M.~Ono, and B.~C. Williams, ``Chance-constrained optimal path planning with obstacles,'' \emph{IEEE Trans. Robot.}, vol.~27, no.~6, pp.~1080--1094, 2011.
+
+\bibitem{vovk2005algorithmic}
+V.~Vovk, A.~Gammerman, and G.~Shafer, \emph{Algorithmic Learning in a Random World}. New York, NY, USA: Springer, 2005.
+
+\bibitem{angelopoulos2021gentle}
+A.~N. Angelopoulos and S.~Bates, ``A gentle introduction to conformal prediction and distribution-free uncertainty quantification,'' \emph{Found. Trends Mach. Learn.}, vol.~16, no.~4, pp.~494--591, 2023.
+\end{thebibliography}
+
+\end{document}

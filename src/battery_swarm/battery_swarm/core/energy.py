@@ -44,7 +44,8 @@ class EnergyModel:
         mode = int(round(cfg.warehouse_layout))
         self.warehouse = warehouse or WarehouseMap(
             cfg.map_width, cfg.map_height, cfg.robot_radius,
-            structured=(mode > 0), mode=mode)
+            structured=(mode > 0), mode=mode,
+            one_way=(cfg.one_way_aisles > 0))
         self.drain_mean = 1.0
         self.drain_sd = 0.1
         self.z: Optional[float] = None
@@ -53,6 +54,8 @@ class EnergyModel:
     def refresh_config(self, cfg: Optional[SwarmConfig] = None) -> None:
         if cfg is not None:
             self.cfg = cfg
+        if hasattr(self.warehouse, 'set_one_way'):
+            self.warehouse.set_one_way(self.cfg.one_way_aisles > 0)
         v, n = self.cfg.drain_variance, self.cfg.drain_noise
         self.drain_mean = 1.0 + v / 2.0
         var_fleet = v * v / 12.0

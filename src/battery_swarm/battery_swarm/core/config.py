@@ -25,14 +25,23 @@ class SwarmConfig:
     surprise_rate: float = 0.0        # >0 in factory mode: chance of mid-mission payload/voltage anomaly
     risk_epsilon: float = 0.01        # allocator: accepted chance a mission ends below safety_floor;
                                       # 0 = legacy fixed `reserve` rule instead
+    risk_method: float = 0.0          # 0: Bayesian Gaussian quantile; 1: Split Conformal + censored residuals
     dock_allowance: float = 100.0     # map units of manoeuvring budgeted to dock at a busy base
     learn_drain: float = 1.0          # 1: learn each robot's drain online and use it in the risk gate
     relay_split: float = 1.0          # 1: a transport too long for one robot is split into relay legs
     queue_ahead: float = 1.0          # 1: a busy robot may claim one next task (bids by finish time)
     battery_aware: float = 1.0        # 1: enforce battery eligibility gate; 0: greedy battery-unaware mode
     warehouse_layout: float = 0.0     # 0: open field, 1: 1000x600 warehouse, 2: 1800x1000 smart factory
+    one_way_aisles: float = 0.0       # 1: Kiva-style alternating one-way vertical rack aisles
     chargers_per_base: float = 12.0   # active fast-charging stalls per hub
     cc_cv_charge: float = 0.0         # 1: CC-CV taper above 80% SoC
+    pack_capacity_wh: float = 1500.0  # nominal 48V LiFePO4 pack energy (Wh) at 100% SoH
+    regen_eff: float = 0.0            # >0 (e.g. 0.28): regenerative braking & mast-lowering recovery
+    thermal_limit: float = 42.0       # pack °C above which BMS triggers active thermal derating
+    ambient_temp: float = 24.0        # warehouse ambient temperature (°C)
+    grid_power_kw: float = 72.0       # max shared kW transformer cap per charging hub
+    stagger_charge: float = 0.0       # 1: anti-herd staggered charging thresholds across fleet
+    peak_wave_discharge: float = 0.0  # 1: allow early opportunity undocking (>=64% SoC) during surges
     energy_weight: float = 5.0        # bid cost per battery % a mission consumes
     workload_weight: float = 10.0     # bid cost per task a robot already completed
     retry_gain: float = 10.0          # a robot that gave a task back needs this much more battery to retry it

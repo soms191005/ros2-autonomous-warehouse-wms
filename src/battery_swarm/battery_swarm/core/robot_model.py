@@ -16,6 +16,7 @@ IDLE = 'IDLE'
 EXECUTING = 'EXECUTING'
 WORKING = 'WORKING'
 CARRYING = 'CARRYING'
+HANDOFF_WAIT = 'HANDOFF_WAIT'
 RETURNING = 'RETURNING'
 CHARGING = 'CHARGING'
 DEAD = 'DEAD'
@@ -41,6 +42,34 @@ RobotEvent = Tuple[str, int, str, Optional[Tuple[float, float]]]
 
 STALL_WINDOW = 12
 STALL_HOLD = 3.2
+
+GRAVITY_MS2 = 9.81
+NOMINAL_SPEED_MS = 2.0        # Physical AMR cruise velocity (m/s) corresponding to 1.0x speed
+CHASSIS_MASS_KG: Dict[str, float] = {'fork': 220.0, 'gripper': 165.0, 'vision': 145.0, 'any': 175.0}
+CARRIAGE_MASS_KG: Dict[str, float] = {'fork': 82.0, 'gripper': 38.0, 'vision': 22.0, 'any': 40.0}
+PART_MASS_KG: Dict[str, float] = {
+    'bulk_pallet': 250.0, 'chassis': 250.0, 'battery_pack': 230.0,
+    'ship_cage': 195.0, 'finished_unit': 195.0,
+    'replen_case': 140.0,
+    'std_tote': 34.0, 'motor': 34.0,
+    'fast_tote': 24.0,
+    'fragile_bin': 18.0, 'pcb': 18.0,
+    'empty_tote': 6.0,
+    'cycle_audit': 0.0, 'laser_qa': 0.0,
+}
+TIER_DROP_HEIGHT_M: Dict[int, float] = {1: 0.08, 2: 1.55, 3: 3.20}
+
+
+def lifepo4_ocv(soc: float) -> float:
+    """Realistic 16S LiFePO4 (48V nominal) Open-Circuit Voltage curve vs SoC %."""
+    s = max(0.0, min(100.0, soc))
+    if s < 10.0:
+        return 44.8 + 0.48 * s                       # Steep knee 44.8V -> 49.6V
+    if s < 20.0:
+        return 49.6 + 0.16 * (s - 10.0)              # 49.6V -> 51.2V
+    if s <= 85.0:
+        return 51.2 + 0.028 * (s - 20.0)             # Flat LiFePO4 plateau 51.2V -> 53.02V
+    return 53.02 + 0.252 * (s - 85.0)                # Top charge knee 53.02V -> 56.8V
 
 
 @dataclass
@@ -101,6 +130,15 @@ class RobotView:
     thought: str = ''
     return_reserve: float = 0.0      # Exact SoC % currently reserved just to reach charger safely
     handoffs_triggered: int = 0
+    pack_voltage: float = 52.8       # 16S LiFePO4 terminal voltage (V)
+    pack_current: float = 0.0        # +A charging/regen, -A discharging
+    pack_temp: float = 24.0          # Cell temperature (°C)
+    soh: float = 100.0               # State of Health (%)
+    wh_used: float = 0.0             # Cumulative Wh discharged
+    regen_wh: float = 0.0            # Cumulative Wh recovered via regen braking & mast lowering
+    wheel_regen_wh: float = 0.0      # Kinetic wheel braking recovery (0.5 * m * v^2)
+    mast_regen_wh: float = 0.0       # Vertical mast gravity lowering recovery (m * g * dh)
+    charge_phase: str = ''           # FAST_CC | CV_TAPER | GRID_LIMIT | THERMAL_TAPER | REGEN
 
     @property
     def is_active(self) -> bool:
@@ -130,6 +168,20 @@ class RobotModel:
         self.thought = 'Ready on standby — monitoring fleet auction.'
         self.last_cost = CostBreakdown()
         self.handoffs_triggered = 0
+        # 48V / 16S LiFePO4 Electro-Thermal BMS State
+        self.soh = round(max(84.0, min(100.0, 100.0 - max(0.0, drain_factor - 1.0) * 38.0)), 1)
+        self.pack_voltage = round(lifepo4_ocv(self.battery), 2)
+        self.pack_current = -1.5
+        self.pack_temp = round(cfg.ambient_temp + (robot_id % 5) * 0.4, 1)
+        self.wh_used = 0.0
+        self.regen_wh = 0.0
+        self.wheel_regen_wh = 0.0
+        self.mast_regen_wh = 0.0
+        self.charge_phase = ''
+        self.grid_throttle = 1.0          # 0.25..1.0 set by hub microgrid demand-response balancer
+        self.urgent_wave_demand = False   # True when WMS queue surges -> enables early opportunity undock
+        self._regen_timer = 0.0
+        self._yield_regen_cd = 0.0
         self.task: Optional[TaskSpec] = None
         self.workload = 0
         self.work_left = 0.0
@@ -150,6 +202,14 @@ class RobotModel:
         self._eta0 = 0.0
         self.arm_ext = 0.0
         self.arm_angle = 0.0
+        # Peer-to-peer natural rendezvous handoff state (enabled in live multi-robot fleet)
+        self.peer_rendezvous: bool = False
+        self._handoff_tid: int = -1
+        self._handoff_part: str = ''
+        self._handoff_pt: Optional[Point] = None
+        self._handoff_wait_s: float = 0.0
+        self._handoff_xfer_s: float = 0.0
+        self.relief_peer: Optional[Tuple[int, float, float, str, bool]] = None
 
     @property
     def _expected_drain(self) -> float:
@@ -248,7 +308,8 @@ class RobotModel:
             cb.surplus = round(self.battery - need, 2)
             return (STRAT_CRUISE if self.battery >= need else None), cb
 
-        if task.priority >= 4:
+        # Thermal safety check before allowing high-current DIRECT_SPRINT!
+        if task.priority >= 4 and self.pack_temp < self.cfg.thermal_limit - 1.5:
             cb_sprint = self.evaluate_task_cost(from_x, from_y, task, STRAT_SPRINT)
             if self.battery - extra_ahead >= cb_sprint.total_required + 16.0:
                 return STRAT_SPRINT, cb_sprint
@@ -276,7 +337,7 @@ class RobotModel:
             self.task.kind if self.task else '',
             self.queued.id if self.queued else -1,
             ef_type=self.ef_type,
-            part_type=self.task.part_type if self.task else '',
+            part_type=self.task.part_type if self.task else self._handoff_part,
             arm_ext=round(self.arm_ext, 3),
             arm_angle=round(self.arm_angle, 3),
             shelf_tier=self.task.shelf_tier if self.task else 1,
@@ -284,11 +345,21 @@ class RobotModel:
             thought=self.thought,
             return_reserve=round(min(100.0, esc_e), 1),
             handoffs_triggered=self.handoffs_triggered,
+            pack_voltage=round(self.pack_voltage, 2),
+            pack_current=round(self.pack_current, 1),
+            pack_temp=round(self.pack_temp, 1),
+            soh=round(self.soh, 1),
+            wh_used=round(self.wh_used, 1),
+            regen_wh=round(self.regen_wh, 2),
+            wheel_regen_wh=round(self.wheel_regen_wh, 2),
+            mast_regen_wh=round(self.mast_regen_wh, 2),
+            charge_phase=self.charge_phase,
         )
 
     @property
     def carrying(self) -> bool:
-        return self.state == CARRYING or (self.state == WORKING and self.phase == 'unload')
+        return (self.state in (CARRYING, HANDOFF_WAIT)
+                or (self.state == WORKING and self.phase == 'unload'))
 
     def eta(self) -> float:
         t = self.task
@@ -363,17 +434,41 @@ class RobotModel:
                         f'+ return {cb.hub_return:.1f}%), +{cb.surplus:.1f}% spare.')
         return []
 
+    def _eff_low_return(self) -> float:
+        if self.cfg.stagger_charge <= 0 or not self.energy.structured:
+            return self.cfg.low_battery_return
+        # Anti-herd wave offset: spread 30 robots smoothly across [low_return - 4%, low_return + 8%]
+        return max(18.0, min(55.0, self.cfg.low_battery_return + ((self.id * 7) % 13) - 4.0))
+
+    def _eff_resume_target(self) -> float:
+        if self.cfg.stagger_charge <= 0 or not self.energy.structured:
+            return self.cfg.resume_charge
+        # Stagger resume target around sweet-spot (e.g. 76%..84%) to avoid slow >85% CV taper stalls
+        return max(55.0, min(98.0, self.cfg.resume_charge + ((self.id * 5) % 9) - 4.0))
+
+    def _eff_idle_wait(self) -> float:
+        if self.cfg.stagger_charge <= 0 or not self.energy.structured:
+            return self.cfg.idle_charge_after
+        return max(3.0, self.cfg.idle_charge_after * (0.55 + 0.08 * (self.id % 8)))
+
     # -- Main Simulation Tick -----------------------------------------------
 
     def step(self, dt: float, neighbors: Sequence[Point] = ()) -> List[RobotEvent]:
         events: List[RobotEvent] = []
+        prev_batt = self.battery
         self.vx = self.vy = 0.0
+        if self._regen_timer > 0:
+            self._regen_timer = max(0.0, self._regen_timer - dt)
+        if self._yield_regen_cd > 0:
+            self._yield_regen_cd = max(0.0, self._yield_regen_cd - dt)
         if self.state not in (EXECUTING, CARRYING, RETURNING):
             self._last_heading = None
             self._trail.clear()
-        if self.state != WORKING:
+        if self.state not in (WORKING, HANDOFF_WAIT):
             self.arm_ext = max(0.0, self.arm_ext - dt * 3.0)
         if self.state == DEAD:
+            self.pack_current = 0.0
+            self.charge_phase = 'DEPLETED'
             return events
         if self.battery <= 0 and self.state != CHARGING:
             return self._die(events)
@@ -382,24 +477,67 @@ class RobotModel:
             t = self.task
             self._maybe_trigger_mid_mission_anomaly(dt)
 
+            # Active BMS Thermal Derating: downshift SPRINT -> ECO_CONSERVE if cells exceed thermal_limit!
+            if (self.energy.structured and self.pack_temp >= self.cfg.thermal_limit
+                    and self.strategy == STRAT_SPRINT):
+                self.strategy = STRAT_ECO
+                self.thought = (f'🌡 BMS thermal guard ({self.pack_temp:.1f}°C >= {self.cfg.thermal_limit:.0f}°C): '
+                                f'throttled SPRINT -> ECO_CONSERVE to protect LiFePO4 cells.')
+
             # Continuous Self-Aware Re-Evaluation:
-            # 1) Can we maintain current strategy, should we downshift to ECO_CONSERVE, or MUST we handoff NOW?
             must_handoff, handoff_reason = self._check_survival_and_adapt_strategy()
             if must_handoff:
-                self._release(handoff_reason, events)
-                self._start_return(emergency=True)
+                esc_min = self.escape_energy_from(self.x, self.y, 0.64) + 0.35
+                if (self.peer_rendezvous and self.energy.structured and self.carrying
+                        and handoff_reason != 'battery_depleted' and self.battery > esc_min):
+                    at = self._rendezvous_point_beside()
+                    self._release(handoff_reason, events, at_override=at, enter_rendezvous=True)
+                else:
+                    self._release(handoff_reason, events)
+                    self._start_return(emergency=True)
             elif self.state == EXECUTING:
                 if self._move(t.x, t.y, dt, neighbors):
+                    self._recover_wheel_regen(1.0)
                     self.state = WORKING
                     self.phase = 'load' if t.drop else 'work'
                     self.work_left = self._stage_time()
             elif self.state == CARRYING:
                 if self._move(t.dx, t.dy, dt, neighbors):
+                    self._recover_wheel_regen(1.0)
                     self.state = WORKING
                     self.phase = 'unload'
                     self.work_left = self._stage_time()
             else:
                 self._work(dt, events)
+
+        elif self.state == HANDOFF_WAIT:
+            self._handoff_wait_s += dt
+            esc_min = self.escape_energy_from(self.x, self.y, 0.64) + 0.35
+            done_tid = self._handoff_tid
+            peer = self.relief_peer
+            if peer is not None:
+                prid, px, py, pstate, pcarrying = peer
+                d_peer = distance(self.x, self.y, px, py)
+                if pcarrying or (d_peer <= 52.0 and pstate == WORKING and self._handoff_xfer_s >= 1.15):
+                    self._clear_handoff_hold()
+                    self._start_return(emergency=True)
+                    self.thought = (f'✅ Handed T{done_tid} directly to relief AMR R{prid} — '
+                                    f'heading to charger ({self.battery:.1f}% SoC).')
+                elif d_peer <= 52.0 and pstate in (WORKING, CARRYING):
+                    self.arm_angle = math.atan2(py - self.y, px - self.x)
+                    self._handoff_xfer_s += dt
+                    self.arm_ext = min(0.88, 0.25 + self._handoff_xfer_s * 1.1)
+                    self.thought = f'🤝 Transferring T{done_tid} arm-to-arm to relief AMR R{prid}…'
+                else:
+                    self.arm_angle = math.atan2(py - self.y, px - self.x)
+                    self.arm_ext = 0.16
+                    self.thought = (f'🤝 Holding T{done_tid} ({self.battery:.0f}% SoC) — '
+                                    f'relief R{prid} incoming ({d_peer:.0f}u away)…')
+            if self.state == HANDOFF_WAIT and (self._handoff_wait_s >= 18.0 or self.battery <= esc_min):
+                self._clear_handoff_hold()
+                self._start_return(emergency=True)
+                self.thought = (f'↩ Staged T{done_tid} on transfer pad & departing to charger '
+                                f'({self.battery:.1f}% SoC reserve guard).')
 
         if self.state == RETURNING:
             for b in list(self._blocked):
@@ -428,51 +566,63 @@ class RobotModel:
                     self._retarget = 1.0
 
             # Edge Case Guard: Apron inductive trickle-hold if robot reaches hub apron low (<8%)
-            # while waiting for a stall, preventing depletion around busy hubs!
             if (self.energy.structured and self.cfg.battery_aware > 0
                     and self.battery < 8.0 and self._near_any_online_hub(135.0)):
                 self.battery = min(self.cfg.battery_max, self.battery + self.cfg.charge_rate * 0.45 * dt)
 
             if self._move(self._base_target[0], self._base_target[1], dt, neighbors):
+                self._recover_wheel_regen(1.0)
                 self.state = CHARGING
                 self.strategy = STRAT_RECHARGE
                 self.bay = self._base_target
-                self.thought = f'Docked at charger ({self.battery:.0f}% SoC) — replenishing to {self.cfg.resume_charge:.0f}%.'
+                self.thought = f'Docked at charger ({self.battery:.0f}% SoC, {self.pack_temp:.1f}°C) — target {self._eff_resume_target():.0f}%.'
 
         elif self.state == CHARGING:
+            res_target = self._eff_resume_target()
             if self._current_hub_disabled():
                 self.bay = None
                 self.thought = '⚠ Hub power outage! Undocking & evacuating to nearest online hub.'
-                if self.battery < self.cfg.resume_charge:
+                if self.battery < res_target:
                     self._start_return(emergency=True)
                 else:
                     self.state = IDLE
                     self.strategy = STRAT_IDLE
             else:
                 self._charge(dt)
-                if self.battery >= self.cfg.resume_charge:
+                # Peak-Wave Opportunity Early Undock: exit slow high-SoC taper early (>=64% SoC) when WMS orders surge!
+                early_ok = (self.energy.structured and self.cfg.peak_wave_discharge > 0
+                            and self.urgent_wave_demand and self.battery >= 64.0
+                            and self.pack_temp < self.cfg.thermal_limit - 1.0)
+                if self.battery >= res_target or early_ok:
                     self.state = IDLE
                     self.strategy = STRAT_IDLE
-                    self.thought = f'Charged to {self.battery:.0f}% — rejoining fleet auction pool.'
+                    self.charge_phase = ''
+                    if early_ok and self.battery < res_target:
+                        self.thought = f'⚡ Opportunity undock at {self.battery:.0f}% SoC (skipping slow CV taper for peak WMS wave).'
+                    else:
+                        self.thought = f'Charged to {self.battery:.0f}% ({self.pack_voltage:.1f}V) — rejoining fleet auction pool.'
 
         elif self.state == IDLE:
             self.strategy = STRAT_IDLE
+            low_ret = self._eff_low_return()
+            res_target = self._eff_resume_target()
             if self._at_base() and not self._current_hub_disabled():
                 if distance(self.x, self.y, *self.bay) > self.dock_tol:
                     self._move(self.bay[0], self.bay[1], dt, neighbors)
                 self._charge(dt)
-            elif self.battery < self.cfg.low_battery_return:
-                self.thought = f'Idle SoC {self.battery:.0f}% < {self.cfg.low_battery_return:.0f}% — returning to charge.'
+            elif self.battery < low_ret:
+                self.thought = f'Anti-herd SoC {self.battery:.0f}% < {low_ret:.0f}% — returning for fast CC top-up.'
                 self._start_return()
             else:
                 self._idle_time += dt
-                if (self._idle_time >= self.cfg.idle_charge_after
-                        and self.battery < self.cfg.resume_charge):
+                if (self._idle_time >= self._eff_idle_wait()
+                        and self.battery < res_target):
                     self.thought = f'Opportunity top-up: idle {self._idle_time:.0f}s at {self.battery:.0f}% SoC.'
                     self._start_return()
 
         if self.battery <= 0 and self.state not in (CHARGING,):
             self._die(events)
+        self._update_bms(dt, prev_batt)
         return events
 
     # -- Self-Awareness Internals & Edge-Case Guards ------------------------
@@ -560,6 +710,33 @@ class RobotModel:
                 if wh.obstacles:
                     px, py = wh.clamp_free(px, py, wh.nav_margin)
         return round(px, 1), round(py, 1)
+
+    def _rendezvous_point_beside(self) -> Point:
+        """Park cleanly at `_safe_setdown_point()` and return a side-by-side relief pickup
+        spot ~28u adjacent so the relief AMR pulls right alongside for arm-to-arm transfer."""
+        sx, sy = self._safe_setdown_point()
+        self.x, self.y = sx, sy
+        wh = self.energy.warehouse
+        stand_d = max(27.0, self.min_separation * max(1.25, self.cfg.clearance_margin) + 2.0)
+        for deg in (0, 180, 90, -90, 45, -45, 135, -135):
+            ang = math.radians(deg)
+            px = sx + math.cos(ang) * stand_d
+            py = sy + math.sin(ang) * stand_d
+            if wh.obstacles and not wh.is_free(px, py, wh.nav_margin):
+                continue
+            if any(distance(px, py, bx, by) < 52.0 for _, (bx, by) in self.energy.active_bases()):
+                continue
+            return round(px, 1), round(py, 1)
+        return sx, sy
+
+    def _clear_handoff_hold(self) -> None:
+        self._handoff_tid = -1
+        self._handoff_part = ''
+        self._handoff_pt = None
+        self._handoff_wait_s = 0.0
+        self._handoff_xfer_s = 0.0
+        self.relief_peer = None
+        self.arm_ext = 0.0
 
     def _near_any_online_hub(self, radius: float) -> bool:
         return any(distance(self.x, self.y, bx, by) <= radius
@@ -654,6 +831,7 @@ class RobotModel:
         return best_pt or self.energy.nearest_base(self.x, self.y, self.id)[0]
 
     def _die(self, events: List[RobotEvent]) -> List[RobotEvent]:
+        self._clear_handoff_hold()
         self.battery = 0.0
         self.arm_ext = 0.0
         self.state = DEAD
@@ -663,21 +841,37 @@ class RobotModel:
             self._release('battery_depleted', events)
         return events
 
-    def _release(self, reason: str, events: List[RobotEvent]) -> None:
+    def _release(self, reason: str, events: List[RobotEvent],
+                 at_override: Optional[Point] = None,
+                 enter_rendezvous: bool = False) -> None:
         tid = self.task.id
-        at = self._safe_setdown_point() if self.carrying else None
+        ptype = self.task.part_type
+        at = at_override if at_override is not None else (self._safe_setdown_point() if self.carrying else None)
         events.append(('released', tid, reason, at))
         self.handoffs_triggered += 1
         if self.energy.structured:
             self.mission_drain = 1.0
             self.observed_mission_drain = 1.0
         esc_e = self.escape_energy_from(self.x, self.y, 0.64 if self.energy.structured else 1.0)
-        where_txt = f'set part down safely at ({at[0]:.0f},{at[1]:.0f}) & ' if at else ''
-        self.thought = (f'🛑 Handed over T{tid} ({reason}): {where_txt}'
-                        f'limping home to dock with {self.battery:.1f}% SoC (need ~{esc_e:.1f}%).')
         self.task = None
         self.phase = ''
-        self.arm_ext = 0.0
+        if enter_rendezvous and at is not None:
+            self.state = HANDOFF_WAIT
+            self.strategy = STRAT_HANDOFF
+            self._handoff_tid = tid
+            self._handoff_part = ptype
+            self._handoff_pt = at
+            self._handoff_wait_s = 0.0
+            self._handoff_xfer_s = 0.0
+            self.relief_peer = None
+            self.arm_ext = 0.16
+            self.thought = (f'🤝 Holding T{tid} for peer relief rendezvous at ({self.x:.0f},{self.y:.0f}) — '
+                            f'awaiting handoff before docking ({self.battery:.1f}% SoC, need ~{esc_e:.1f}%).')
+        else:
+            self.arm_ext = 0.0
+            where_txt = f'staged at ({at[0]:.0f},{at[1]:.0f}) & ' if at else ''
+            self.thought = (f'🛑 Handed over T{tid} ({reason}): {where_txt}'
+                            f'returning to dock with {self.battery:.1f}% SoC (need ~{esc_e:.1f}%).')
         if self.queued is not None:
             events.append(('released', self.queued.id, reason, None))
             self.queued = None
@@ -693,11 +887,70 @@ class RobotModel:
         return self.task.work_cost / (2.0 if self.task and self.task.drop else 1.0)
 
     def _charge(self, dt: float) -> None:
-        rate = self.cfg.charge_rate
+        if self.battery >= self.cfg.battery_max - 1e-6:
+            self.charge_phase = 'FULL'
+            return
+        rate = self.cfg.charge_rate * max(0.20, min(1.0, self.grid_throttle))
+        phase = 'GRID_LIMIT' if self.grid_throttle < 0.85 else 'FAST_CC'
         if self.cfg.cc_cv_charge > 0 and self.battery > 80.0:
             taper = max(0.22, 1.0 - 0.78 * ((self.battery - 80.0) / 20.0))
             rate *= taper
+            phase = 'CV_TAPER'
+        # Active BMS thermal charge taper if cells approach thermal_limit!
+        if self.energy.structured and self.pack_temp >= self.cfg.thermal_limit:
+            th_taper = max(0.35, 1.0 - 0.08 * (self.pack_temp - self.cfg.thermal_limit))
+            rate *= th_taper
+            phase = 'THERMAL_TAPER'
+        self.charge_phase = phase
         self.battery = min(self.cfg.battery_max, self.battery + rate * dt)
+
+    def _credit_regen_wh(self, wh_gain: float, is_mast: bool) -> None:
+        """Convert physical recuperated Watt-hours into pack SoC % & BMS telemetry."""
+        if wh_gain <= 1e-5 or self.battery >= 98.8:
+            return
+        usable_wh = max(200.0, self.cfg.pack_capacity_wh * (self.soh / 100.0))
+        pct_gain = (wh_gain / usable_wh) * 100.0
+        before = self.battery
+        self.battery = min(99.0, self.battery + pct_gain)
+        actual_wh = max(0.0, self.battery - before) * 0.01 * usable_wh
+        if actual_wh <= 1e-5:
+            return
+        if is_mast:
+            self.mast_regen_wh += actual_wh
+        else:
+            self.wheel_regen_wh += actual_wh
+        self.regen_wh = self.wheel_regen_wh + self.mast_regen_wh
+        self._regen_timer = 1.2 if is_mast else max(self._regen_timer, 0.55)
+
+    def _recover_wheel_regen(self, decel_fraction: float = 1.0) -> None:
+        """First-principles kinetic wheel regen: E_k = 0.5 * m_total * v^2 * eta_wheel.
+        At 1.5-2.3 m/s warehouse speeds, each stop recovers ~0.04-0.18 Wh (electromagnetic
+        service braking saves friction pad wear & chopper resistor heat rather than huge SoC)."""
+        if self.cfg.regen_eff <= 0 or not self.energy.structured or self.battery >= 98.8:
+            return
+        m_chassis = CHASSIS_MASS_KG.get(self.ef_type, 175.0)
+        m_load = PART_MASS_KG.get(self.task.part_type, 30.0) if (self.carrying and self.task) else 0.0
+        spd_mult = STRATEGY_PROFILES.get(self.strategy, (1.0, 1.0))[0]
+        v_ms = NOMINAL_SPEED_MS * spd_mult * (self.cfg.speed / 52.0 if self.cfg.speed > 0 else 1.0)
+        eta_wheel = min(0.62, 1.75 * self.cfg.regen_eff)
+        joules = 0.5 * (m_chassis + m_load) * (v_ms ** 2) * max(0.1, min(1.0, decel_fraction)) * eta_wheel
+        self._credit_regen_wh(joules / 3600.0, is_mast=False)
+
+    def _recover_mast_regen(self, tier: int, include_payload: bool = True) -> None:
+        """First-principles vertical servo-mast gravity recuperation:
+        E_p = (m_carriage + m_payload) * g * dh * eta_mast.
+        Lowering heavy Tier-2/3 pallets recovers ~0.8-1.9 Wh (12-15x a flat wheel stop!)."""
+        if self.cfg.regen_eff <= 0 or not self.energy.structured or self.battery >= 98.8:
+            return
+        m_carr = CARRIAGE_MASS_KG.get(self.ef_type, 40.0)
+        ptype = self.task.part_type if self.task else ''
+        m_load = PART_MASS_KG.get(ptype, 30.0) if include_payload else 0.0
+        dh = TIER_DROP_HEIGHT_M.get(max(1, min(3, int(tier))), 0.08) if include_payload else 0.80
+        if dh <= 0.12 and m_load < 50.0:
+            return
+        eta_mast = min(0.74, 2.15 * self.cfg.regen_eff)
+        joules = (m_carr + m_load) * GRAVITY_MS2 * dh * eta_mast
+        self._credit_regen_wh(joules / 3600.0, is_mast=True)
 
     def _spend(self, nominal: float, is_drive: bool = False) -> None:
         drv_m = STRATEGY_PROFILES.get(self.strategy, (1.0, 1.0))[1] if (is_drive and self.energy.structured) else 1.0
@@ -706,10 +959,45 @@ class RobotModel:
             load = part_carry_drain(ptype, self.cfg.loaded_drain) if ptype else self.cfg.loaded_drain
         else:
             load = 1.0
-        # Emergency reserve cell protects returning self-aware robots in structured warehouse mode
-        # from stranding at 0% if a hub blackout or multi-AMR traffic jam extends dock approach!
         min_floor = 1.5 if (self.cfg.battery_aware > 0 and self.energy.structured and self.state == RETURNING) else 0.0
+        before = self.battery
         self.battery = max(min_floor, self.battery - nominal * drv_m * self.drain_factor * self.mission_drain * load)
+        spent_pct = max(0.0, before - self.battery)
+        if spent_pct > 0:
+            usable_wh = self.cfg.pack_capacity_wh * (self.soh / 100.0)
+            self.wh_used += spent_pct * 0.01 * usable_wh
+            # Gradual electrochemical cycle aging (0.02% per full equivalent cycle, floored at 80%)
+            base_soh = max(84.0, 100.0 - max(0.0, self.drain_factor - 1.0) * 38.0)
+            cyc_wear = (self.wh_used / max(300.0, 2.0 * self.cfg.pack_capacity_wh)) * 0.04
+            self.soh = max(80.0, round(base_soh - cyc_wear, 2))
+
+    def _update_bms(self, dt: float, prev_batt: float) -> None:
+        """Update 16S LiFePO4 terminal voltage, current (A), and cell temperature (°C)."""
+        if dt <= 1e-6:
+            return
+        d_rate = (self.battery - prev_batt) / dt
+        if d_rate > 0.02:
+            amps = min(105.0, d_rate * 17.0)
+        elif self._regen_timer > 0 and self.state not in (CHARGING,):
+            amps = 9.5
+            self.charge_phase = 'REGEN'
+        elif d_rate < -0.01:
+            amps = -min(52.0, abs(d_rate) * 16.5 + 2.2)
+            if self._regen_timer <= 0:
+                self.charge_phase = ''
+        else:
+            amps = 0.0 if (self.state == IDLE and self._at_base()) else -1.6
+            if self.state != CHARGING and self._regen_timer <= 0:
+                self.charge_phase = ''
+
+        r_int = 0.042 * (1.0 + (100.0 - self.soh) * 0.032)
+        ocv = lifepo4_ocv(self.battery)
+        self.pack_current = round(amps, 1)
+        self.pack_voltage = round(max(42.0, min(58.4, ocv + amps * r_int)), 2)
+
+        q_heat = ((abs(amps) / 34.0) ** 2) * (0.40 if amps > 0 else 0.30) * (1.0 + (100.0 - self.soh) * 0.02)
+        q_cool = 0.052 * (self.pack_temp - self.cfg.ambient_temp)
+        self.pack_temp = max(16.0, min(62.0, self.pack_temp + (q_heat - q_cool) * dt))
 
     def _move(self, tx: float, ty: float, dt: float, neighbors: Sequence[Point]) -> bool:
         if self._arrived(tx, ty, neighbors):
@@ -717,7 +1005,8 @@ class RobotModel:
         wh = self.energy.warehouse
         sub_x, sub_y, final = tx, ty, True
         if wh.obstacles:
-            _, wps = wh.route(self.x, self.y, tx, ty)
+            emerg = (self.state == RETURNING and self.battery < 32.0)
+            _, wps = wh.route(self.x, self.y, tx, ty, emergency=emerg)
             idx = 0
             while idx < len(wps) - 1 and distance(self.x, self.y, *wps[idx]) <= 18.0:
                 idx += 1
@@ -806,6 +1095,9 @@ class RobotModel:
             if path > 0 and net < 0.3 * path:
                 self._trail.clear()
                 self._stall_count += 1
+                if self._yield_regen_cd <= 0.0:
+                    self._recover_wheel_regen(0.45)
+                    self._yield_regen_cd = 12.0
                 # Staggered random backoff (1.5-3.8s) so two head-on robots never unfreeze synchronously!
                 self._hold = STALL_HOLD * (0.55 + 0.65 * self._rng.random())
                 self._last_heading = None
@@ -843,6 +1135,8 @@ class RobotModel:
         if self.work_left <= 1e-9:
             self.arm_ext = 0.0
             if self.phase == 'load':
+                if t.shelf_tier >= 2 or PART_MASS_KG.get(t.part_type, 0.0) >= 120.0:
+                    self._recover_mast_regen(t.shelf_tier, include_payload=True)
                 self.state = CARRYING
                 self.phase = ''
                 # Sensor weigh-in right after lifting crate onto deck!
@@ -854,6 +1148,11 @@ class RobotModel:
                 else:
                     self.thought = f'Loaded T{t.id} onto deck [{self.strategy}] — carrying to destination.'
                 return
+
+            if self.phase == 'unload' and t is not None and t.part_type not in ('cycle_audit', 'laser_qa'):
+                self._recover_mast_regen(1, include_payload=False)
+            elif self.phase == 'work' and t is not None and t.shelf_tier >= 2 and t.part_type not in ('cycle_audit', 'laser_qa'):
+                self._recover_mast_regen(t.shelf_tier, include_payload=True)
 
             done_id = self.task.id
             events.append(('completed', done_id, '', None))

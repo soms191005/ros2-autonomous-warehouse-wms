@@ -45,7 +45,8 @@ class DashboardNode(Node):
         mode = int(round(cfg.warehouse_layout))
         self.warehouse = WarehouseMap(
             cfg.map_width, cfg.map_height, cfg.robot_radius,
-            structured=(mode > 0), mode=mode)
+            structured=(mode > 0), mode=mode,
+            one_way=(cfg.one_way_aisles > 0))
 
         self.state = None
         self.state_seq = 0
@@ -82,10 +83,10 @@ class DashboardNode(Node):
                 for b in raw_blk
             ])
 
-    def _route_pts(self, ax: float, ay: float, bx: float, by: float) -> list:
+    def _route_pts(self, ax: float, ay: float, bx: float, by: float, emergency: bool = False) -> list:
         if not self.warehouse.obstacles:
             return [[round(bx, 1), round(by, 1)]]
-        _, wps = self.warehouse.route(ax, ay, bx, by)
+        _, wps = self.warehouse.route(ax, ay, bx, by, emergency=emergency)
         return [[round(wx, 1), round(wy, 1)] for wx, wy in wps]
 
     def _bays_count(self) -> int:
@@ -119,6 +120,8 @@ class DashboardNode(Node):
                 rt = {}
         self._sync_blockades(rt.get('blockades') or [])
         cfg_rt = rt.get('cfg') or {}
+        if 'one_way_aisles' in cfg_rt:
+            self.warehouse.set_one_way(float(cfg_rt['one_way_aisles']) > 0)
         if 'reserve' in cfg_rt:
             self.limits['reserve'] = cfg_rt['reserve']
         if 'safety_floor' in cfg_rt:
@@ -141,10 +144,13 @@ class DashboardNode(Node):
                 hb = self._nearest_active_bay(end_x, end_y, m.bases)
                 if hb:
                     return_path = self._route_pts(end_x, end_y, hb[0], hb[1])
-            elif r.state == 'RETURNING':
+            elif r.state in ('RETURNING', 'HANDOFF_WAIT'):
                 hb = self._nearest_active_bay(r.x, r.y, m.bases)
                 if hb:
-                    path = self._route_pts(r.x, r.y, hb[0], hb[1])
+                    if r.state == 'RETURNING':
+                        path = self._route_pts(r.x, r.y, hb[0], hb[1], emergency=(r.battery < 32.0))
+                    else:
+                        return_path = self._route_pts(r.x, r.y, hb[0], hb[1], emergency=(r.battery < 32.0))
 
             robots_out.append(dict(
                 id=r.id, x=round(r.x, 1), y=round(r.y, 1), battery=round(r.battery, 1),
@@ -161,6 +167,15 @@ class DashboardNode(Node):
                 thought=r.thought or '',
                 ret_res=round(r.return_reserve, 1),
                 handoffs_self=r.handoffs_triggered,
+                volt=round(r.pack_voltage, 2) if r.pack_voltage > 0 else 52.4,
+                amp=round(r.pack_current, 1),
+                temp=round(r.pack_temp, 1) if r.pack_temp > 0 else 24.0,
+                soh=round(r.soh, 1) if r.soh > 0 else 100.0,
+                wh=round(r.wh_used, 1),
+                regen=round(r.regen_wh, 2),
+                wheel_regen=round(r.wheel_regen_wh, 2),
+                mast_regen=round(r.mast_regen_wh, 2),
+                cphase=r.charge_phase or '',
                 path=path, return_path=return_path,
             ))
 
@@ -204,6 +219,7 @@ class DashboardNode(Node):
             ))
 
         fac_info = rt.get('factory') or {}
+        bms_info = rt.get('bms') or {}
         snap = {
             'ts': m.stamp.sec + m.stamp.nanosec * 1e-9,
             'robots': robots_out,
@@ -220,7 +236,7 @@ class DashboardNode(Node):
             'runtime': rt,
         }
         now = time.monotonic()
-        working_n = sum(1 for r in m.robots if r.state in ('EXECUTING', 'WORKING'))
+        working_n = sum(1 for r in m.robots if r.state in ('EXECUTING', 'WORKING', 'HANDOFF_WAIT'))
         carrying_n = sum(1 for r in m.robots if r.state == 'CARRYING')
         charging_n = sum(1 for r in m.robots if r.state in ('CHARGING', 'RETURNING'))
         idle_n = sum(1 for r in m.robots if r.state == 'IDLE')
@@ -234,6 +250,9 @@ class DashboardNode(Node):
                     t=round(now, 1), completed=m.completed_count,
                     assembled=fac_info.get('units_assembled', 0),
                     battery=round(m.avg_battery, 1),
+                    grid_kw=bms_info.get('grid_kw', 0.0),
+                    temp=bms_info.get('mean_temp', 24.0),
+                    regen=bms_info.get('regen_wh', 0.0),
                     handoffs=m.handoff_count, relays=m.relay_count,
                     open=m.active_tasks,
                     working=working_n, carrying=carrying_n,

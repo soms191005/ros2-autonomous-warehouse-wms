@@ -47,7 +47,13 @@ def _build(context, *_):
         'speed': speed_u,
         'chargers_per_base': 10.0 if mode >= 2 else (8.0 if mode > 0 else 12.0),
         'cc_cv_charge': 1.0 if mode > 0 else 0.0,
+        'risk_method': 1.0 if mode >= 2 else 0.0,
+        'one_way_aisles': 1.0 if mode >= 2 else 0.0,
         'surprise_rate': 0.22 if mode >= 2 else 0.0,
+        'regen_eff': 0.30 if mode >= 2 else 0.0,
+        'stagger_charge': 1.0 if mode >= 2 else 0.0,
+        'peak_wave_discharge': 1.0 if mode >= 2 else 0.0,
+        'grid_power_kw': 52.0 if mode >= 2 else 72.0,
     }
 
     nodes = [
@@ -68,7 +74,8 @@ def _build(context, *_):
             hub, slot if mode > 0 else (i + 1),
             structured=(mode > 0), factory_mode=(mode >= 2))
         ef = ef_for_robot(i + 1, n) if mode >= 2 else 'any'
-        all_specs.append({'id': i + 1, 'x': round(bx, 2), 'y': round(by, 2), 'ef': ef})
+        init_soc = round(100.0 - ((i * 7) % 24), 1) if mode >= 2 else 100.0
+        all_specs.append({'id': i + 1, 'x': round(bx, 2), 'y': round(by, 2), 'ef': ef, 'soc': init_soc})
 
     batch_size = 10
     num_workers = math.ceil(len(all_specs) / batch_size)
@@ -88,7 +95,7 @@ def generate_launch_description():
         DeclareLaunchArgument('robots', default_value='30'),
         DeclareLaunchArgument('port', default_value='8080'),
         DeclareLaunchArgument('auto_gen', default_value='true'),
-        DeclareLaunchArgument('auto_gen_rate', default_value='0.55'),
+        DeclareLaunchArgument('auto_gen_rate', default_value='0.95'),
         DeclareLaunchArgument('sim_speed', default_value='1.0'),
         DeclareLaunchArgument('warehouse_layout', default_value='2.0'),
         OpaqueFunction(function=_build),

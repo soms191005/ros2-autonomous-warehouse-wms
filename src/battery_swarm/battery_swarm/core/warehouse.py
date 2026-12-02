@@ -282,6 +282,14 @@ PRESET_BLOCKADES: Dict[str, List[Rect]] = {
     ],
 }
 
+# Alternating Kiva-style one-way vertical rack aisles: -1 = Northbound (-y), +1 = Southbound (+y)
+WAREHOUSE_AISLE_DIR: Dict[int, int] = {
+    86: -1, 222: 1, 360: -1, 500: 1, 640: -1, 778: 1, 914: -1,
+}
+FACTORY_AISLE_DIR: Dict[int, int] = {
+    118: -1, 281: 1, 461: -1, 641: 1, 821: -1, 1001: 1, 1185: -1, 1285: 1,
+}
+
 
 class WarehouseMap:
     """Obstacle-aware geometry, station lookup, and cached visibility-graph A* planner."""
@@ -289,12 +297,14 @@ class WarehouseMap:
     def __init__(self, width: float = 1000.0, height: float = 600.0,
                  robot_radius: float = 13.0, structured: bool = True,
                  mode: Optional[int] = None,
-                 extra_obstacles: Sequence[Rect] = ()):
+                 extra_obstacles: Sequence[Rect] = (),
+                 one_way: bool = False):
         self.width = width
         self.height = height
         self.robot_radius = robot_radius
         self.nav_margin = robot_radius + 5.0
         self.wall_margin = robot_radius + 2.0
+        self.one_way = bool(one_way)
         if mode is None:
             self.mode = (2 if width >= 1500.0 else 1) if structured else 0
         else:
@@ -306,24 +316,35 @@ class WarehouseMap:
             self.cells_rects = [r for r in all_structs if r.kind == 'cell']
             self.zones = build_factory_zones()
             self.stations = build_factory_stations(all_structs)
+            self.aisle_dir = dict(FACTORY_AISLE_DIR)
         elif self.mode == 1:
             self.racks = build_default_racks()
             self.cells_rects = []
             self.zones = build_default_zones()
             self.stations = build_default_stations(self.racks)
+            self.aisle_dir = dict(WAREHOUSE_AISLE_DIR)
         else:
             self.racks = []
             self.cells_rects = []
             self.zones = []
             self.stations = []
+            self.aisle_dir = {}
 
         self.blockades: List[Rect] = list(extra_obstacles)
         self._nodes: List[Point] = []
         self._adj: List[List[Tuple[int, float]]] = []
         self._dist_matrix: List[List[float]] = []
         self._next_hop: List[List[int]] = []
-        self._path_cache: Dict[Tuple[int, int, int, int], Tuple[float, Tuple[Point, ...]]] = {}
+        self._dist_direct: List[List[float]] = []
+        self._next_hop_direct: List[List[int]] = []
+        self._path_cache: Dict[Tuple[int, int, int, int, int], Tuple[float, Tuple[Point, ...]]] = {}
         self.rebuild()
+
+    def set_one_way(self, enabled: bool) -> None:
+        flag = bool(enabled)
+        if flag != self.one_way:
+            self.one_way = flag
+            self.rebuild()
 
     @property
     def factory_mode(self) -> bool:
@@ -379,6 +400,39 @@ class WarehouseMap:
                 return False
         return True
 
+    def _violates_one_way(self, ax: float, ay: float, bx: float, by: float) -> bool:
+        """True if segment `(ax,ay)->(bx,by)` drives counter-flow inside a vertical rack aisle."""
+        if not self.one_way or not self.aisle_dir:
+            return False
+        dy = by - ay
+        if abs(bx - ax) > 48.0 or abs(dy) < 55.0:
+            return False
+        y_lo, y_hi = min(ay, by), max(ay, by)
+        if self.mode >= 2:
+            in_rack_band = (y_lo < 378.0 and y_hi > 96.0) or (y_lo < 916.0 and y_hi > 624.0)
+        else:
+            in_rack_band = (y_lo < 206.0 and y_hi > 70.0) or (y_lo < 530.0 and y_hi > 394.0)
+        if not in_rack_band:
+            return False
+        mx = 0.5 * (ax + bx)
+        nearest_x = min(self.aisle_dir, key=lambda kx: abs(kx - mx))
+        if abs(nearest_x - mx) > 54.0:
+            return False
+        return (dy * self.aisle_dir[nearest_x]) < 0
+
+    def _directed_edge_cost(self, ax: float, ay: float, bx: float, by: float, d: float) -> float:
+        if not self.one_way:
+            return d
+        if self._violates_one_way(ax, ay, bx, by):
+            return d * 4.2
+        if self.mode >= 2 and abs(by - ay) <= 22.0 and abs(bx - ax) >= 60.0:
+            my = 0.5 * (ay + by)
+            if abs(my - 412.0) <= 16.0 and bx < ax:
+                return d * 1.32
+            if abs(my - 588.0) <= 16.0 and bx > ax:
+                return d * 1.32
+        return d
+
     def rebuild(self) -> None:
         self._path_cache.clear()
         if not self.obstacles:
@@ -386,6 +440,8 @@ class WarehouseMap:
             self._adj = []
             self._dist_matrix = []
             self._next_hop = []
+            self._dist_direct = []
+            self._next_hop_direct = []
             return
 
         cand: List[Point] = []
@@ -417,54 +473,84 @@ class WarehouseMap:
 
         n = len(nodes)
         INF = float('inf')
-        dist = [[INF] * n for _ in range(n)]
-        nxt = [[-1] * n for _ in range(n)]
+        dist_dir = [[INF] * n for _ in range(n)]
+        nxt_dir = [[-1] * n for _ in range(n)]
+        dist_ow = [[INF] * n for _ in range(n)]
+        nxt_ow = [[-1] * n for _ in range(n)]
         adj: List[List[Tuple[int, float]]] = [[] for _ in range(n)]
 
         for i in range(n):
-            dist[i][i] = 0.0
-            nxt[i][i] = i
+            dist_dir[i][i] = dist_ow[i][i] = 0.0
+            nxt_dir[i][i] = nxt_ow[i][i] = i
             ax, ay = nodes[i]
             for j in range(i + 1, n):
                 bx, by = nodes[j]
                 if self.line_of_sight(ax, ay, bx, by, self.nav_margin - 1.5):
                     d = math.hypot(ax - bx, ay - by)
-                    dist[i][j] = dist[j][i] = d
-                    nxt[i][j] = j
-                    nxt[j][i] = i
+                    dist_dir[i][j] = dist_dir[j][i] = d
+                    nxt_dir[i][j] = j
+                    nxt_dir[j][i] = i
+                    dist_ow[i][j] = self._directed_edge_cost(ax, ay, bx, by, d)
+                    dist_ow[j][i] = self._directed_edge_cost(bx, by, ax, ay, d)
+                    nxt_ow[i][j] = j
+                    nxt_ow[j][i] = i
                     adj[i].append((j, d))
                     adj[j].append((i, d))
 
         for k in range(n):
-            dk = dist[k]
+            dk_d = dist_dir[k]
             for i in range(n):
-                dik = dist[i][k]
+                dik = dist_dir[i][k]
                 if dik == INF:
                     continue
-                di = dist[i]
-                ni = nxt[i]
+                di = dist_dir[i]
+                ni = nxt_dir[i]
                 nik = ni[k]
                 for j in range(n):
-                    alt = dik + dk[j]
+                    alt = dik + dk_d[j]
                     if alt < di[j]:
                         di[j] = alt
                         ni[j] = nik
 
+        if self.one_way:
+            for k in range(n):
+                dk_o = dist_ow[k]
+                for i in range(n):
+                    dik = dist_ow[i][k]
+                    if dik == INF:
+                        continue
+                    di = dist_ow[i]
+                    ni = nxt_ow[i]
+                    nik = ni[k]
+                    for j in range(n):
+                        alt = dik + dk_o[j]
+                        if alt < di[j]:
+                            di[j] = alt
+                            ni[j] = nik
+        else:
+            dist_ow = dist_dir
+            nxt_ow = nxt_dir
+
         self._nodes = nodes
         self._adj = adj
-        self._dist_matrix = dist
-        self._next_hop = nxt
+        self._dist_direct = dist_dir
+        self._next_hop_direct = nxt_dir
+        self._dist_matrix = dist_ow
+        self._next_hop = nxt_ow
 
-    def route(self, ax: float, ay: float, bx: float, by: float) -> Tuple[float, Tuple[Point, ...]]:
+    def route(self, ax: float, ay: float, bx: float, by: float,
+              emergency: bool = False) -> Tuple[float, Tuple[Point, ...]]:
         if not self.obstacles:
             return math.hypot(bx - ax, by - ay), ((bx, by),)
 
-        if self.line_of_sight(ax, ay, bx, by, self.nav_margin - 2.0):
+        use_ow = self.one_way and not emergency
+        if (not use_ow or not self._violates_one_way(ax, ay, bx, by)) and self.line_of_sight(ax, ay, bx, by, self.nav_margin - 2.0):
             return math.hypot(bx - ax, by - ay), ((bx, by),)
 
         cell_sz = 16.0 if self.mode >= 2 else 12.0
         key = (int(ax // cell_sz), int(ay // cell_sz),
-               int(bx // cell_sz), int(by // cell_sz))
+               int(bx // cell_sz), int(by // cell_sz),
+               1 if use_ow else 0)
         cached = self._path_cache.get(key)
         if cached is not None:
             pts = cached[1][:-1] + ((bx, by),)
@@ -474,7 +560,7 @@ class WarehouseMap:
         sa = self.clamp_free(ax, ay, self.wall_margin + 1.0)
         sb = self.clamp_free(bx, by, self.wall_margin + 1.0)
         escaped = math.hypot(sa[0] - ax, sa[1] - ay) > 1.5
-        if self.line_of_sight(sa[0], sa[1], sb[0], sb[1], self.nav_margin - 2.5):
+        if (not use_ow or not self._violates_one_way(sa[0], sa[1], sb[0], sb[1])) and self.line_of_sight(sa[0], sa[1], sb[0], sb[1], self.nav_margin - 2.5):
             wps = (sa, (bx, by)) if escaped else ((bx, by),)
             res = (self._polyline_len((ax, ay), wps), wps)
             if len(self._path_cache) > 40000:
@@ -495,11 +581,13 @@ class WarehouseMap:
         for i in s_order:
             nx, ny = nodes[i]
             if self.line_of_sight(sa[0], sa[1], nx, ny, self.nav_margin - 2.5):
-                start_links.append((i, math.hypot(nx - sa[0], ny - sa[1])))
+                d0 = math.hypot(nx - sa[0], ny - sa[1])
+                start_links.append((i, self._directed_edge_cost(sa[0], sa[1], nx, ny, d0) if use_ow else d0))
         for i in g_order:
             nx, ny = nodes[i]
             if self.line_of_sight(sb[0], sb[1], nx, ny, self.nav_margin - 2.5):
-                goal_links.append((i, math.hypot(nx - sb[0], ny - sb[1])))
+                d0 = math.hypot(nx - sb[0], ny - sb[1])
+                goal_links.append((i, self._directed_edge_cost(nx, ny, sb[0], sb[1], d0) if use_ow else d0))
 
         if not start_links:
             si0 = s_order[0]
@@ -510,7 +598,8 @@ class WarehouseMap:
 
         best_d = float('inf')
         best_pair: Optional[Tuple[int, int]] = None
-        dm = self._dist_matrix
+        dm = self._dist_matrix if use_ow else self._dist_direct
+        nh = self._next_hop if use_ow else self._next_hop_direct
         for si, sd in start_links:
             dsi = dm[si]
             for gj, gd in goal_links:
@@ -538,11 +627,11 @@ class WarehouseMap:
             chain.append(nodes[cur])
             if cur == gj:
                 break
-            cur = self._next_hop[cur][gj]
+            cur = nh[cur][gj]
             guard += 1
         chain.append((bx, by))
 
-        smoothed = self._smooth_chain(chain)
+        smoothed = self._smooth_chain(chain, respect_one_way=use_ow)
         waypoints = ((sa,) + tuple(smoothed[1:])) if escaped else tuple(smoothed[1:])
         total = self._polyline_len((ax, ay), waypoints)
         res = (total, waypoints)
@@ -584,7 +673,7 @@ class WarehouseMap:
                 best = st
         return best.label if best else ''
 
-    def _smooth_chain(self, chain: List[Point]) -> List[Point]:
+    def _smooth_chain(self, chain: List[Point], respect_one_way: bool = False) -> List[Point]:
         if len(chain) <= 2:
             return chain
         out = [chain[0]]
@@ -592,6 +681,8 @@ class WarehouseMap:
         while i < len(chain) - 1:
             nxt_i = i + 1
             for j in range(len(chain) - 1, i + 1, -1):
+                if respect_one_way and self._violates_one_way(chain[i][0], chain[i][1], chain[j][0], chain[j][1]):
+                    continue
                 if self.line_of_sight(chain[i][0], chain[i][1], chain[j][0], chain[j][1],
                                       self.nav_margin - 2.0):
                     nxt_i = j
@@ -651,11 +742,22 @@ class WarehouseMap:
         return tuple(self._smooth_chain(chain)[1:])
 
     def to_dict(self) -> dict:
+        lanes = []
+        if self.mode >= 2:
+            for ax, d in sorted(self.aisle_dir.items()):
+                lanes.append(dict(x=ax, y1=98.0, y2=368.0, dir='N' if d < 0 else 'S'))
+                lanes.append(dict(x=ax, y1=632.0, y2=906.0, dir='N' if d < 0 else 'S'))
+        elif self.mode == 1:
+            for ax, d in sorted(self.aisle_dir.items()):
+                lanes.append(dict(x=ax, y1=76.0, y2=200.0, dir='N' if d < 0 else 'S'))
+                lanes.append(dict(x=ax, y1=400.0, y2=524.0, dir='N' if d < 0 else 'S'))
         return {
             'structured': self.structured,
             'mode': self.mode,
+            'one_way': self.one_way,
             'width': self.width,
             'height': self.height,
+            'aisle_lanes': lanes,
             'racks': [dict(id=r.id, x=r.x, y=r.y, w=r.w, h=r.h, kind=r.kind,
                            label=r.label, part=r.part_type)
                       for r in self.racks],

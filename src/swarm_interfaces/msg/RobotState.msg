@@ -26,3 +26,12 @@ string strategy
 string thought
 float64 return_reserve
 int32 handoffs_triggered
+float64 pack_voltage
+float64 pack_current
+float64 pack_temp
+float64 soh
+float64 wh_used
+float64 regen_wh
+float64 wheel_regen_wh
+float64 mast_regen_wh
+string charge_phase

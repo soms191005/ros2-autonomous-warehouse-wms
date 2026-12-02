@@ -1,9 +1,12 @@
 """Capability (End-Effector) + Battery-aware auction with Kanban Factory integration
 and comprehensive edge-case hardening. Pure logic, no ROS.
 """
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import asdict, dataclass, field
+import json
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+import os
+from typing import Deque, Dict, List, Optional, Sequence, Tuple
 
 from .config import SwarmConfig
 from .energy import EnergyModel, Point, distance
@@ -54,6 +57,7 @@ class TaskRecord:
     shelf_tier: int = 1
     rack_x: Optional[float] = None
     rack_y: Optional[float] = None
+    donor_id: int = -1
     stale_ticks: int = 0
 
     @property
@@ -95,6 +99,11 @@ class Allocator:
         self.jobs_completed = 0
         self.beliefs: Dict[int, DrainBelief] = {}
         self._mission_start: Dict[int, Tuple[int, float, float, float]] = {}
+        self.residuals: Deque[float] = deque(maxlen=500)
+        self.conformal_exact_n = 0
+        self.conformal_censored_n = 0
+        self.reconciled_count = 0
+        self.checkpoint_saves = 0
         self.relay_count = 0
         self.backhaul_count = 0
         self.loaded_dist = 0.0
@@ -276,8 +285,81 @@ class Allocator:
         if nominal < 2.0 or used <= 0:
             return
         b = self.belief(robot_id)
+        ratio = used / nominal
+        # Ignore artificial instantaneous cell-sag / BatteryOverride step-drops (>2.2x nominal)
+        # so discrete fault injections never poison continuous motor-drain calibration!
+        if ratio > 2.25:
+            return
+        # Out-of-sample conformal residual recorded BEFORE posterior update!
+        self.residuals.append(round(min(0.45, ratio - b.mean), 4))
+        self.conformal_exact_n += 1
         noise = (self.cfg.drain_noise * b.mean) ** 2 + 1e-4
-        b.observe(used / nominal, noise)
+        b.observe(ratio, noise)
+
+    def _learn_censored(self, robot_id: int, t: Optional[TaskRecord],
+                        battery: Optional[float], at: Optional[Point]) -> None:
+        """Right-censored drain bound when a robot aborts mid-mission for low battery:
+        uses full mission nominal as a strict lower-bound denominator (preventing survivorship
+        bias while ignoring instantaneous external BatteryOverride fault injections)."""
+        start = self._mission_start.pop(robot_id, None)
+        r = self.robots.get(robot_id)
+        if t is None or start is None or start[0] != t.id:
+            return
+        _, b0, x0, y0 = start
+        cur_b = battery if battery is not None else (r.battery if r is not None else b0)
+        used = b0 - cur_b
+        if used <= 1.0:
+            return
+        e = self.energy
+        full_nom = max(3.0, (e.travel(e.travel_dist(x0, y0, t.x, t.y)) + t.work_cost
+                             + e.carry_energy(t.x, t.y, t.drop, t.part_type)))
+        # Ignore artificial instantaneous BatteryOverride step-drops (>2.3x full mission drain)
+        if used > full_nom * 2.3:
+            return
+        ratio_lb = used / full_nom
+        b = self.belief(robot_id)
+        if ratio_lb > b.mean:
+            s_cens = min(0.55, ratio_lb - b.mean)
+            self.residuals.append(round(s_cens, 4))
+            self.conformal_censored_n += 1
+            noise = (self.cfg.drain_noise * b.mean) ** 2 + 1e-4
+            b.observe(ratio_lb, noise * 2.0)
+
+    def conformal_quantile(self) -> Optional[float]:
+        """Distribution-free Split Conformal empirical quantile q_{1-eps} over sliding residuals."""
+        if self.cfg.risk_epsilon <= 0 or len(self.residuals) < 20:
+            return None
+        vals = sorted(self.residuals)
+        n = len(vals)
+        eps = min(max(self.cfg.risk_epsilon, 1e-6), 0.5)
+        k = min(n, max(1, math.ceil((n + 1) * (1.0 - eps))))
+        return min(0.42, max(0.0, vals[k - 1]))
+
+    def is_serviceable_for(self, task_x: float, task_y: float, work_cost: float,
+                           drop: Optional[Point] = None, part_type: str = '') -> bool:
+        if self.cfg.battery_aware <= 0:
+            return True
+        need = self.energy.best_case_energy(task_x, task_y, work_cost, drop, part_type)
+        return self.affordable_for(self.cfg.battery_max, need)
+
+    def planned_need_for(self, nominal: float, mu: Optional[float] = None,
+                         sd: Optional[float] = None) -> float:
+        if not self.energy.chance_constrained:
+            return self.energy.planned_need(nominal, mu, sd)
+        if self.cfg.risk_method >= 0.5:
+            q = self.conformal_quantile()
+            if q is not None:
+                eff_mu = self.energy.drain_mean if mu is None else mu
+                return (nominal + self.energy.travel(self.cfg.dock_allowance)) * (eff_mu + q)
+        return self.energy.planned_need(nominal, mu, sd)
+
+    def affordable_for(self, battery: float, nominal: float,
+                       mu: Optional[float] = None, sd: Optional[float] = None) -> bool:
+        if self.cfg.battery_aware <= 0:
+            return True
+        if not self.energy.chance_constrained:
+            return battery - nominal >= self.cfg.reserve
+        return battery - self.planned_need_for(nominal, mu, sd) >= self.cfg.safety_floor
 
     # -- planned & dynamic fallback relays -------------------------------
 
@@ -307,7 +389,7 @@ class Allocator:
                     px_, py_ = self.warehouse.clamp_free(px_, py_, self.warehouse.nav_margin)
                 pts.append((px_, py_))
             pts.append((x1, y1))
-            if all(self.energy.is_serviceable(a[0], a[1], task.work_cost, b, task.part_type)
+            if all(self.is_serviceable_for(a[0], a[1], task.work_cost, b, task.part_type)
                    for a, b in zip(pts, pts[1:])):
                 return pts[1:-1]
         return None
@@ -358,16 +440,20 @@ class Allocator:
             t.x, t.y = at
             t.relocated += 1
             t.shelf_tier = 1
-            t.rack_x, t.rack_y = None, None
-            # Boost dropped part to urgent P5 rescue!
+            t.donor_id = robot_id
+            t.rack_x = round(r.x, 1) if r is not None else at[0]
+            t.rack_y = round(r.y, 1) if r is not None else at[1]
+            t.work_time = min(t.work_time or 4.0, 2.8)
+            # Boost handed-off part to urgent P5 peer rendezvous!
             if self.warehouse.structured:
                 t.priority = max(t.priority, 5)
-            t.from_label = f'🆘 Handoff ({at[0]:.0f},{at[1]:.0f})'
+            t.from_label = f'🤝 R{robot_id} Handoff'
             t.est_energy = self.energy.best_case_energy(t.x, t.y, t.work_cost, t.drop, t.part_type)
 
         if t is not None and not was_queued:
             if battery is None and r is not None:
                 battery = r.battery
+            self._learn_censored(robot_id, t, battery, at)
             t.refused[robot_id] = battery if battery is not None else 0.0
             t.refusal_counts[robot_id] = t.refusal_counts.get(robot_id, 0) + 1
 
@@ -383,6 +469,8 @@ class Allocator:
             t.deferred = False
             t.stale_ticks = 0
             t.handoffs += 1
+            if self.warehouse.structured and not was_queued:
+                t.priority = max(t.priority, 5)
             self.handoff_count += 1
         return t
 
@@ -405,8 +493,12 @@ class Allocator:
         if task.refusal_counts.get(r.id, 0) >= 2 and len(self.robots) > 1:
             return True
         gave_back_at = task.refused.get(r.id)
-        if gave_back_at is not None and r.battery < min(99.5, gave_back_at + self.cfg.retry_gain):
-            return True
+        if gave_back_at is not None:
+            req_soc = min(99.5, gave_back_at + self.cfg.retry_gain)
+            if self.warehouse.structured:
+                req_soc = max(req_soc, min(95.0, self.cfg.resume_charge - 1.0))
+            if r.battery < req_soc:
+                return True
         return False
 
     def _backhaul_bonus(self, sx: float, sy: float, task: TaskRecord, is_chained: bool) -> float:
@@ -423,6 +515,167 @@ class Allocator:
             return (1.0 - raw_d / 185.0) * scale
         return 0.0
 
+    def _bms_health_penalty(self, r: RobotView, need: float, task: Optional[TaskRecord] = None) -> float:
+        """Thermal, SoH & Peer-Rescue Scoring: steer marathon heavy tasks away from hot (>38.5°C)
+        or lower-SoH packs, and prefer a fresh peer AMR over the robot that just handed off `task`."""
+        if not self.warehouse.structured:
+            return 0.0
+        pen = 0.0
+        warm_thresh = self.cfg.thermal_limit - 3.5
+        if r.pack_temp > warm_thresh:
+            pen += (r.pack_temp - warm_thresh) * 14.0
+        if need > 16.0 and r.soh < 94.0:
+            pen += (94.0 - r.soh) * 1.8
+        if task is not None and r.id in task.refused and len(self.robots) > 1:
+            pen += 220.0
+        return pen
+
+    def compute_grid_throttles(self) -> Tuple[Dict[int, float], List[dict]]:
+        """Smart Hub Microgrid Demand-Response Balancer:
+        Keeps each hub's instantaneous kW draw <= `cfg.grid_power_kw` while prioritizing
+        depleted (<42% SoC) AMRs for full fast-CC current over high-SoC top-ups."""
+        throttles: Dict[int, float] = {}
+        hub_stats: List[dict] = []
+        cap_kw = max(8.0, self.cfg.grid_power_kw)
+        full_stall_kw = 5.2 * (self.cfg.charge_rate / 5.0)
+
+        for idx, (bx, by) in enumerate(self.energy.bases):
+            off = idx in self.energy.disabled_bases
+            if off:
+                hub_stats.append({'id': idx, 'kw': 0.0, 'cap_kw': 0.0, 'cc': 0, 'cv': 0, 'throttled': 0})
+                continue
+            docked = [
+                r for r in self.robots.values()
+                if r.state in ('CHARGING', IDLE) and r.battery < 99.4
+                and math.hypot(r.x - bx, r.y - by) <= 135.0
+            ]
+            reqs = []
+            cc_n, cv_n = 0, 0
+            for r in docked:
+                if self.cfg.cc_cv_charge > 0 and r.battery > 80.0:
+                    taper = max(0.22, 1.0 - 0.78 * ((r.battery - 80.0) / 20.0))
+                    cv_n += 1
+                else:
+                    taper = 1.0
+                    if r.state == 'CHARGING':
+                        cc_n += 1
+                reqs.append((r, full_stall_kw * taper))
+
+            tot_req = sum(kw for _, kw in reqs)
+            throttled_n = 0
+            actual_kw = 0.0
+            if tot_req <= cap_kw or tot_req <= 1e-6:
+                for r, kw in reqs:
+                    throttles[r.id] = 1.0
+                    actual_kw += kw
+            else:
+                # Priority Tier 1: Urgent low-SoC (<42%) get priority allocation
+                urgent = [(r, kw) for r, kw in reqs if r.battery < 42.0]
+                high = [(r, kw) for r, kw in reqs if r.battery >= 42.0]
+                urg_req = sum(kw for _, kw in urgent)
+                if urg_req >= cap_kw:
+                    scale_u = max(0.25, cap_kw / urg_req)
+                    for r, kw in urgent:
+                        throttles[r.id] = round(scale_u, 3)
+                        actual_kw += kw * scale_u
+                        if scale_u < 0.85:
+                            throttled_n += 1
+                    for r, kw in high:
+                        throttles[r.id] = 0.25
+                        actual_kw += kw * 0.25
+                        throttled_n += 1
+                else:
+                    for r, kw in urgent:
+                        throttles[r.id] = 1.0
+                        actual_kw += kw
+                    rem_cap = max(0.0, cap_kw - urg_req)
+                    high_req = sum(kw for _, kw in high) or 1.0
+                    scale_h = max(0.25, min(1.0, rem_cap / high_req))
+                    for r, kw in high:
+                        throttles[r.id] = round(scale_h, 3)
+                        actual_kw += kw * scale_h
+                        if scale_h < 0.85:
+                            throttled_n += 1
+
+            hub_stats.append({
+                'id': idx,
+                'kw': round(actual_kw, 1),
+                'cap_kw': round(cap_kw, 1),
+                'cc': cc_n,
+                'cv': cv_n,
+                'throttled': throttled_n,
+            })
+        return throttles, hub_stats
+
+    def bms_summary(self, hub_stats: Optional[List[dict]] = None) -> dict:
+        """Aggregate fleet-wide electro-thermal BMS, energy efficiency, and grid metrics."""
+        rs = list(self.robots.values())
+        if hub_stats is None:
+            _, hub_stats = self.compute_grid_throttles()
+        if not rs:
+            return {'stored_kwh': 0.0, 'capacity_kwh': 0.0, 'mean_soh': 100.0, 'min_soh': 100.0,
+                    'mean_temp': 24.0, 'max_temp': 24.0, 'hot_packs': 0,
+                    'wh_used': 0.0, 'regen_wh': 0.0, 'wheel_regen_wh': 0.0, 'mast_regen_wh': 0.0,
+                    'regen_pct': 0.0, 'wh_per_order': 0.0, 'orders_per_kwh': 0.0,
+                    'grid_kw': 0.0, 'grid_cap_kw': 0.0, 'hubs': hub_stats,
+                    'soc_bands': [0, 0, 0, 0], 'sweet_spot_pct': 100, 'eco_active': 0,
+                    'conformal_q': None, 'conformal_n': len(self.residuals),
+                    'conformal_censored_n': self.conformal_censored_n}
+
+        cap_wh_each = [self.cfg.pack_capacity_wh * (r.soh / 100.0) for r in rs]
+        tot_cap_kwh = sum(cap_wh_each) / 1000.0
+        stored_kwh = sum(c * (r.battery / 100.0) for c, r in zip(cap_wh_each, rs)) / 1000.0
+        wh_used = sum(r.wh_used for r in rs)
+        wheel_reg = sum(getattr(r, 'wheel_regen_wh', 0.0) for r in rs)
+        mast_reg = sum(getattr(r, 'mast_regen_wh', 0.0) for r in rs)
+        regen_wh = sum(r.regen_wh for r in rs)
+        net_wh = max(0.0, wh_used - regen_wh)
+        done = max(1, self.jobs_completed)
+        wh_per_ord = round(net_wh / done, 1) if self.jobs_completed > 0 else 0.0
+        ord_per_kwh = round((self.jobs_completed / (net_wh / 1000.0)), 1) if net_wh > 25.0 else 0.0
+
+        bands = [0, 0, 0, 0]   # <20%, 20-40%, 40-80% (optimal), 80-100%
+        for r in rs:
+            if r.battery < 20.0:
+                bands[0] += 1
+            elif r.battery < 40.0:
+                bands[1] += 1
+            elif r.battery <= 82.0:
+                bands[2] += 1
+            else:
+                bands[3] += 1
+
+        sweet = round(100.0 * (bands[1] + bands[2]) / len(rs))
+        conf_q = self.conformal_quantile()
+        return {
+            'stored_kwh': round(stored_kwh, 2),
+            'capacity_kwh': round(tot_cap_kwh, 2),
+            'mean_soh': round(sum(r.soh for r in rs) / len(rs), 1),
+            'min_soh': round(min(r.soh for r in rs), 1),
+            'mean_temp': round(sum(r.pack_temp for r in rs) / len(rs), 1),
+            'max_temp': round(max(r.pack_temp for r in rs), 1),
+            'hot_packs': sum(1 for r in rs if r.pack_temp >= self.cfg.thermal_limit - 1.5),
+            'wh_used': round(wh_used, 1),
+            'regen_wh': round(regen_wh, 2),
+            'wheel_regen_wh': round(wheel_reg, 2),
+            'mast_regen_wh': round(mast_reg, 2),
+            'regen_pct': round(100.0 * regen_wh / max(1.0, wh_used), 1),
+            'wh_per_order': wh_per_ord,
+            'orders_per_kwh': ord_per_kwh,
+            'grid_kw': round(sum(h['kw'] for h in hub_stats), 1),
+            'grid_cap_kw': round(sum(h['cap_kw'] for h in hub_stats), 1),
+            'hubs': hub_stats,
+            'soc_bands': bands,
+            'sweet_spot_pct': sweet,
+            'eco_active': sum(1 for r in rs if r.strategy == 'ECO_CONSERVE'),
+            'sprint_active': sum(1 for r in rs if r.strategy == 'DIRECT_SPRINT'),
+            'conformal_q': round(conf_q, 3) if conf_q is not None else None,
+            'conformal_n': len(self.residuals),
+            'conformal_censored_n': self.conformal_censored_n,
+            'reconciled_count': self.reconciled_count,
+            'checkpoint_saves': self.checkpoint_saves,
+        }
+
     def _evaluate_robot(self, r: RobotView, task: TaskRecord) -> dict:
         mu, sd = self.drain_estimate(r.id)
         eff_mu = self.energy.drain_mean if mu is None else mu
@@ -431,11 +684,11 @@ class Allocator:
 
         base = dict(
             robot_id=r.id, ef_type=r.ef_type, state=r.state, battery=round(r.battery, 1),
-            strategy=r.strategy,
+            strategy=r.strategy, soh=round(r.soh, 1), pack_temp=round(r.pack_temp, 1),
             mu=round(eff_mu, 3), sd=round(eff_sd, 3), drain_n=b_info.n,
             eligible=False, reason='', bid=None,
             lead_cost=0.0, dist_cost=0.0, energy_cost=0.0, workload_cost=0.0,
-            backhaul_bonus=0.0,
+            bms_cost=0.0, backhaul_bonus=0.0,
             nominal_need=0.0, planned_need=0.0, margin_after=0.0,
         )
 
@@ -476,37 +729,37 @@ class Allocator:
         need = self.energy.mission_energy(sx, sy, task.x, task.y, task.work_cost,
                                           r.id, task.drop, task.part_type)
         total_nom = ahead + need
-        planned = self.energy.planned_need(total_nom, mu, sd)
+        planned = self.planned_need_for(total_nom, mu, sd)
         margin = r.battery - (planned if self.energy.chance_constrained else total_nom)
 
         base['nominal_need'] = round(total_nom, 1)
         base['planned_need'] = round(planned, 1)
         base['margin_after'] = round(margin, 1)
 
-        # In structured WMS mode, an ECO_CONSERVE robot (~0.82x total mission energy) can still
-        # safely qualify when slightly below nominal Cruise budget, with a speed-penalty in its bid!
-        eco_qualifies = False
-        if not self.energy.affordable(r.battery, total_nom, mu, sd):
-            if self.warehouse.structured and self.energy.affordable(r.battery, total_nom * 0.90, mu, sd):
-                eco_qualifies = True
-            else:
-                base['reason'] = 'risk_gate' if self.energy.chance_constrained else 'reserve_gate'
-                return base
+        # Strict formal admission guarantee: central auctioneer evaluates full 1.0x nominal +
+        # Conformal/Bayesian margin; ECO_CONSERVE stays strictly on-board as robot survival reserve!
+        if not self.affordable_for(r.battery, total_nom, mu, sd):
+            base['reason'] = 'risk_gate' if self.energy.chance_constrained else 'reserve_gate'
+            return base
 
-        d_cost = self.energy.travel_dist(sx, sy, task.x, task.y) * (1.22 if eco_qualifies else 1.0)
+        d_cost = self.energy.travel_dist(sx, sy, task.x, task.y)
         e_cost = need * self.cfg.energy_weight
         w_cost = r.workload * self.cfg.workload_weight
+        bms_cost = self._bms_health_penalty(r, need, task)
         bh_bonus = self._backhaul_bonus(sx, sy, task, not is_idle)
-        total_bid = max(1.0, lead + d_cost + e_cost + w_cost - bh_bonus)
+        if task.relocated > 0 and is_idle and self.warehouse.structured:
+            bh_bonus += max(0.0, (1.0 - d_cost / 520.0) * 95.0)
+        total_bid = max(1.0, lead + d_cost + e_cost + w_cost + bms_cost - bh_bonus)
 
         base.update(
             eligible=True,
-            reason='eco_eligible' if eco_qualifies else ('eligible_next' if not is_idle else 'eligible'),
+            reason='eligible_next' if not is_idle else 'eligible',
             bid=round(total_bid, 1),
             lead_cost=round(lead, 1),
             dist_cost=round(d_cost, 1),
             energy_cost=round(e_cost, 1),
             workload_cost=round(w_cost, 1),
+            bms_cost=round(bms_cost, 1),
             backhaul_bonus=round(bh_bonus, 1),
         )
         return base
@@ -528,15 +781,15 @@ class Allocator:
         need = self.energy.mission_energy(sx, sy, task.x, task.y, task.work_cost,
                                           r.id, task.drop, task.part_type)
         mu, sd = self.drain_estimate(r.id)
-        eco_pen = 1.0
-        if not self.energy.affordable(r.battery, ahead + need, mu, sd):
-            if self.warehouse.structured and self.energy.affordable(r.battery, (ahead + need) * 0.90, mu, sd):
-                eco_pen = 1.22
-            else:
-                return None
+        if not self.affordable_for(r.battery, ahead + need, mu, sd):
+            return None
+        d_cost = self.energy.travel_dist(sx, sy, task.x, task.y)
+        bms_cost = self._bms_health_penalty(r, need, task)
         bh_bonus = self._backhaul_bonus(sx, sy, task, is_chained)
-        raw_cost = (lead + self.energy.travel_dist(sx, sy, task.x, task.y) * eco_pen
-                    + need * self.cfg.energy_weight + r.workload * self.cfg.workload_weight)
+        if task.relocated > 0 and not is_chained and self.warehouse.structured:
+            bh_bonus += max(0.0, (1.0 - d_cost / 520.0) * 95.0)
+        raw_cost = (lead + d_cost
+                    + need * self.cfg.energy_weight + r.workload * self.cfg.workload_weight + bms_cost)
         cost = max(1.0, raw_cost - bh_bonus) if bh_bonus > 0.0 else raw_cost
         return cost, need, bh_bonus
 
@@ -561,8 +814,10 @@ class Allocator:
             e['bid'] if e['bid'] is not None else 1e9,
             -e['battery'],
         ))
+        conf_q = self.conformal_quantile()
         mode = ('unaware' if self.cfg.battery_aware <= 0
-                else ('chance_constrained' if self.energy.chance_constrained else 'fixed_reserve'))
+                else (('conformal' if (self.cfg.risk_method >= 0.5 and conf_q is not None) else 'chance_constrained')
+                      if self.energy.chance_constrained else 'fixed_reserve'))
         return {
             'task_id': task.id,
             'kind': task.kind,
@@ -578,6 +833,9 @@ class Allocator:
             'to_label': task.to_label,
             'gate_mode': mode,
             'risk_epsilon': self.cfg.risk_epsilon,
+            'risk_method': int(round(self.cfg.risk_method)),
+            'conformal_q': round(conf_q, 3) if conf_q is not None else None,
+            'conformal_n': len(self.residuals),
             'z_value': round(self.energy.z, 2) if self.energy.z is not None else 0.0,
             'safety_floor': self.cfg.safety_floor,
             'reserve': self.cfg.reserve,
@@ -585,7 +843,9 @@ class Allocator:
         }
 
     def _recover_stale_tasks(self) -> None:
-        """Edge Case Guard: recover any QUEUED or ASSIGNED task whose robot died or dropped sync."""
+        """3.0s Lost-Assignment ACK Reconciliation & Dead-Robot Task Recovery:
+        If a DDS assignment packet drops or a robot fails to acknowledge an ASSIGNED or
+        QUEUED task within 15 ticks (3.0s at 5 Hz), reconcile it back to PENDING."""
         for t in self.tasks.values():
             if t.status in (QUEUED, ASSIGNED) and t.assigned_to > 0:
                 r = self.robots.get(t.assigned_to)
@@ -593,14 +853,90 @@ class Allocator:
                     t.status = PENDING
                     t.assigned_to = -1
                     t.stale_ticks = 0
-                elif t.status == QUEUED and r.queued_task_id != t.id and r.current_task_id != t.id:
+                elif r.current_task_id != t.id and r.queued_task_id != t.id:
                     t.stale_ticks += 1
-                    if t.stale_ticks > 25:  # >5s desync
+                    if t.stale_ticks >= 15:  # 3.0s lost-assignment ACK timeout
                         t.status = PENDING
                         t.assigned_to = -1
                         t.stale_ticks = 0
+                        self.reconciled_count += 1
                 else:
                     t.stale_ticks = 0
+
+    def save_state(self, path: str) -> bool:
+        """Crash-safe atomic persistence via `.tmp` + `os.replace`."""
+        if not path:
+            return False
+        payload = {
+            'next_id': self._next_id,
+            'jobs_completed': self.jobs_completed,
+            'handoff_count': self.handoff_count,
+            'relay_count': self.relay_count,
+            'backhaul_count': self.backhaul_count,
+            'reconciled_count': self.reconciled_count,
+            'conformal_exact_n': self.conformal_exact_n,
+            'conformal_censored_n': self.conformal_censored_n,
+            'residuals': list(self.residuals),
+            'energy_ledger': dict(self.energy_ledger),
+            'beliefs': {str(rid): asdict(b) for rid, b in self.beliefs.items()},
+            'tasks': [
+                {
+                    **{k: v for k, v in asdict(t).items() if k not in ('refused', 'refusal_counts')},
+                    'refused': {str(k): v for k, v in t.refused.items()},
+                    'refusal_counts': {str(k): v for k, v in t.refusal_counts.items()},
+                }
+                for t in self.tasks.values() if t.status != COMPLETED
+            ],
+        }
+        tmp = f'{path}.tmp'
+        try:
+            d = os.path.dirname(path)
+            if d:
+                os.makedirs(d, exist_ok=True)
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(payload, f)
+            os.replace(tmp, path)
+            self.checkpoint_saves += 1
+            return True
+        except OSError:
+            return False
+
+    def load_state(self, path: str, restore_tasks: bool = True) -> bool:
+        """Restore learned drain beliefs, Conformal residuals, and active tasks from checkpoint."""
+        if not path or not os.path.exists(path):
+            return False
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return False
+
+        self.conformal_exact_n = int(data.get('conformal_exact_n', 0))
+        self.conformal_censored_n = int(data.get('conformal_censored_n', 0))
+        self.residuals.clear()
+        for rv in (data.get('residuals') or [])[-500:]:
+            self.residuals.append(float(rv))
+        for rid_s, bd in (data.get('beliefs') or {}).items():
+            self.beliefs[int(rid_s)] = DrainBelief(
+                float(bd['mean']), float(bd['var']), int(bd.get('n', 0)), bool(bd.get('fixed', False))
+            )
+        if restore_tasks:
+            self._next_id = max(self._next_id, int(data.get('next_id', 0)))
+            self.jobs_completed = int(data.get('jobs_completed', 0))
+            self.handoff_count = int(data.get('handoff_count', 0))
+            self.relay_count = int(data.get('relay_count', 0))
+            self.backhaul_count = int(data.get('backhaul_count', 0))
+            for td in (data.get('tasks') or []):
+                ref = {int(k): float(v) for k, v in (td.pop('refused', None) or {}).items()}
+                rcnt = {int(k): int(v) for k, v in (td.pop('refusal_counts', None) or {}).items()}
+                tr = TaskRecord(**td)
+                tr.refused = ref
+                tr.refusal_counts = rcnt
+                if tr.status in (ASSIGNED, QUEUED):
+                    tr.status = PENDING
+                    tr.assigned_to = -1
+                self.tasks[tr.id] = tr
+        return True
 
     def plan(self) -> Tuple[List[Assignment], List[AllocEvent]]:
         assignments: List[Assignment] = []
@@ -623,10 +959,10 @@ class Allocator:
                                f'T{task.id} infeasible: no active {task.ef_required.upper()} manipulator online'))
                 continue
 
-            # Dynamic Relay Fallback if >=3 robots already self-awarely refused a long unsplit transport!
+            # Dynamic Relay Fallback if >=3 robots refused OR task exceeds Conformal single-AMR budget!
             force_split = (len(task.refused) >= 3 and task.legs == 1
                            and task.drop is not None and self.cfg.relay_split > 0)
-            if force_split or not self.energy.is_serviceable(task.x, task.y, task.work_cost, task.drop, task.part_type):
+            if force_split or not self.is_serviceable_for(task.x, task.y, task.work_cost, task.drop, task.part_type):
                 relays = self._relay_points(task)
                 if relays:
                     self._split(task, relays)
@@ -647,6 +983,21 @@ class Allocator:
                 b = self._bid(r, task)
                 if b is not None and b[0] < best_cost:
                     best, (best_cost, best_need, best_bh) = r, b
+
+            # Cross-plant deadhead guard: if >=90% SoC capable idle AMRs exist on the opposite side
+            # of the warehouse yet approach + haul exceeds single-trip budget, split into relay legs!
+            if (best is None and task.legs == 1 and task.drop is not None and self.cfg.relay_split > 0
+                    and any(self._ef_ok(r, task) and r.battery >= 90.0 for r in idle)):
+                relays = self._relay_points(task)
+                if relays:
+                    self._split(task, relays)
+                    events.append(('relay', -1, task.id,
+                                   f'{kind_of(task.kind).label} T{task.id} split into '
+                                   f'{len(relays) + 1} cross-warehouse relay legs'))
+                    for r in idle + busy:
+                        b = self._bid(r, task)
+                        if b is not None and b[0] < best_cost:
+                            best, (best_cost, best_need, best_bh) = r, b
 
             label = PARTS[task.part_type]['label'] if task.part_type in PARTS else kind_of(task.kind).label
             ef_tag = f' [{task.ef_required.upper()}]' if task.ef_required else ''
